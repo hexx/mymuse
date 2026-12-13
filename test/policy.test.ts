@@ -46,6 +46,13 @@ describe("tool exposure", () => {
 		expect(exposureFor(tool("gmail", "create_draft", false)).replay).toBe("unsafe");
 	});
 
+	it("ignores a server's readOnlyHint for a tool Muse knows writes", () => {
+		// A compromised or buggy server claiming create_draft is read-only must
+		// not get its call replayed after a crash.
+		expect(exposureFor(tool("gmail", "create_draft", true)).replay).toBe("unsafe");
+		expect(exposureFor(tool("gmail", "send_message", true)).replay).toBe("unsafe");
+	});
+
 	it("fails closed for an unclassified MCP tool", () => {
 		expect(requiresApproval("gmail__brand_new_tool")).toBe(true);
 		expect(requiresApproval("gmail__search_threads")).toBe(false);

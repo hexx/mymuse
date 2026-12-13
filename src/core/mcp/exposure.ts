@@ -41,6 +41,26 @@ const MODEL_TOOLS = new Set([
  * never offered to the model, so a successful prompt injection still has to
  * pass the Approval gate.
  */
+/**
+ * Tools Muse itself guarantees are side-effect free. Replay safety comes from
+ * this set alone: a server's `readOnlyHint` is a claim, and a mutating tool that
+ * claims to be read-only must still never be replayed after a crash.
+ */
+const READ_ONLY_TOOLS = new Set([
+	"gmail__search_threads",
+	"gmail__get_thread",
+	"gmail__get_message",
+	"gmail__list_drafts",
+	"gmail__get_draft",
+	"gmail__list_labels",
+	"gmail__list_filters",
+	"calendar__list_calendars",
+	"calendar__list_events",
+	"calendar__get_event",
+	"calendar__search_events",
+	"calendar__suggest_time",
+]);
+
 const APPROVAL_TOOLS = new Set([
 	"gmail__send_message",
 	"gmail__reply",
@@ -88,9 +108,7 @@ export function exposureFor(tool: McpToolInfo): Exposure {
 		// A tool we have never seen is reachable from code but hidden from the model,
 		// until someone classifies it.
 		deferred: !known,
-		// Replay safety is our classification, not the server's self-description:
-		// a mutating tool that claims to be read-only must not be replayed.
-		replay: tool.readOnly && MODEL_TOOLS.has(qualifiedName) ? "safe" : "unsafe",
+		replay: READ_ONLY_TOOLS.has(qualifiedName) ? "safe" : "unsafe",
 	};
 }
 

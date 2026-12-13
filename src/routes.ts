@@ -60,6 +60,28 @@ export async function handleRequest(
 	}
 
 	if (url.pathname === "/api/health") return json({ ok: true });
+
+	// A hostile page can POST to a loopback server without a preflight if it uses
+	// a "simple" content type, and request.json() parses the body anyway. Require
+	// JSON (which forces a preflight) and refuse a foreign Origin, so opening a
+	// web page cannot halt Muse or approve a send.
+	if (request.method !== "GET" && request.method !== "HEAD") {
+		const origin = request.headers.get("origin");
+		const host = request.headers.get("host");
+		if (origin && host) {
+			let sameOrigin = false;
+			try {
+				sameOrigin = new URL(origin).host === host;
+			} catch {
+				sameOrigin = false;
+			}
+			if (!sameOrigin) return json({ error: "cross-origin request refused" }, 403);
+		}
+		if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) {
+			return json({ error: "content-type must be application/json" }, 415);
+		}
+	}
+
 	if (!authorized(request.headers.get("authorization") ?? undefined, options)) {
 		return json({ error: "unauthorized" }, 401);
 	}

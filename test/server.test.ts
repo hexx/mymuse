@@ -88,6 +88,26 @@ describe("the Owner's HTTP surface", () => {
 		expect(google.calls).toHaveLength(0);
 	});
 
+	it("refuses a cross-origin or non-JSON write", async () => {
+		const { base } = await boot([{ text: "ok" }]);
+		const crossOrigin = await fetch(`${base}/api/halt`, {
+			method: "POST",
+			headers: { "content-type": "application/json", origin: "https://evil.example" },
+			body: JSON.stringify({ reason: "csrf" }),
+		});
+		expect(crossOrigin.status).toBe(403);
+
+		const simpleType = await fetch(`${base}/api/halt`, {
+			method: "POST",
+			headers: { "content-type": "text/plain" },
+			body: JSON.stringify({ reason: "csrf" }),
+		});
+		expect(simpleType.status).toBe(415);
+
+		const status = (await (await fetch(`${base}/api/status`)).json()) as { halted: boolean };
+		expect(status.halted).toBe(false);
+	});
+
 	it("refuses to bind publicly without a token", async () => {
 		const scripted = scriptedModel([{ text: "ok" }]);
 		const runtime = await MuseRuntime.open({
