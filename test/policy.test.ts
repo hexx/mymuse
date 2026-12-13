@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
-import { exposureFor, isOwnerOnly, requiresApproval } from "../src/core/mcp/exposure.ts";
+import { exposureFor, invitesOthers, isOwnerOnly, requiresApproval } from "../src/core/mcp/exposure.ts";
 import type { McpToolInfo } from "../src/core/mcp/contract.ts";
 
 const config = resolveConfig({ owner: { name: "Hexx", email: "owner@example.com" } });
@@ -51,6 +51,20 @@ describe("tool exposure", () => {
 		// not get its call replayed after a crash.
 		expect(exposureFor(tool("gmail", "create_draft", true)).replay).toBe("unsafe");
 		expect(exposureFor(tool("gmail", "send_message", true)).replay).toBe("unsafe");
+	});
+
+	it("gates a calendar write that tells someone else", () => {
+		expect(requiresApproval("calendar__respond_to_event")).toBe(true);
+		expect(requiresApproval("calendar__update_event")).toBe(true);
+		expect(requiresApproval("calendar__create_event")).toBe(false);
+		// A block on Muse's own calendar is fine; inviting people is not.
+		expect(invitesOthers({ name: "calendar__create_event", arguments: {} })).toBe(false);
+		expect(
+			invitesOthers({
+				name: "calendar__create_event",
+				arguments: { attendeeEmails: ["aiko@example.com"] },
+			}),
+		).toBe(true);
 	});
 
 	it("fails closed for an unclassified MCP tool", () => {

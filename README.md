@@ -32,7 +32,8 @@ Durable Object host is where "always-on" is real.
 | --- | --- |
 | Drafts by default; sending, deleting, trashing need an Approval | `hook(ToolTask, { beforeTool })` in `src/core/extensions/policy.ts` |
 | The Owner's own address is the only recipient Muse may mail unattended | `isOwnerOnly()` in `src/core/mcp/exposure.ts` |
-| `send_message`, `reply`, `forward`, `delete_event` are never offered to the model | the exposure table, same file |
+| `send_message`, `reply`, `forward`, `delete_event`, `update_event`, `respond_to_event` are never offered to the model | the exposure table, same file |
+| Creating a calendar event is allowed, but inviting attendees needs an Approval | the same hook, via `invitesOthers()` |
 | Halting, and the daily tool-call budget | the same hook, read from documents on every call |
 | Google's own form elicitation is never auto-accepted | the approval gate answers it as "not approved" |
 

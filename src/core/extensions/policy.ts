@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { todayIn, type MuseConfig } from "../config.ts";
 import { ApprovalDecision, ControlDoc, DraftsDoc } from "../documents.ts";
-import { isOwnerOnly, requiresApproval } from "../mcp/exposure.ts";
+import { invitesOthers, isOwnerOnly, requiresApproval } from "../mcp/exposure.ts";
 
 /** How long an Approval question stays open before the parked call gives up. */
 export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
@@ -47,7 +47,10 @@ export function policyExtension(config: MuseConfig): Extension {
 						}
 					}
 
-					if (!requiresApproval(call.name)) return undefined;
+					const gated =
+						requiresApproval(call.name) ||
+						invitesOthers({ name: call.name, arguments: call.arguments });
+					if (!gated) return undefined;
 					if (isOwnerOnly({ name: call.name, arguments: call.arguments }, config)) return undefined;
 
 					const key = api.taskId as unknown as string;

@@ -85,7 +85,7 @@ export async function startServer(
 	const server = createServer((message, response) => {
 		void (async () => {
 			try {
-				if (routeOptions.allowAnonymous && !trustedHost(message, boundPort)) {
+				if (isLoopback(options.host) && !trustedHost(message, boundPort)) {
 					response.writeHead(403, { "content-type": "application/json" });
 					response.end(JSON.stringify({ error: "untrusted host" }));
 					return;

@@ -31,8 +31,6 @@ const MODEL_TOOLS = new Set([
 	"calendar__search_events",
 	"calendar__suggest_time",
 	"calendar__create_event",
-	"calendar__update_event",
-	"calendar__respond_to_event",
 ]);
 
 /**
@@ -72,7 +70,27 @@ const APPROVAL_TOOLS = new Set([
 	"gmail__apply_sensitive_thread_label",
 	"gmail__apply_sensitive_message_label",
 	"calendar__delete_event",
+	"calendar__respond_to_event",
+	"calendar__update_event",
 ]);
+
+/**
+ * Calendar writes that can reach other people. An event with attendees sends
+ * invitations, and an RSVP tells the organizer. Muse may put a block on its own
+ * calendar unattended; telling someone else is an Approval.
+ */
+const CALENDAR_INVITES = new Set(["calendar__create_event", "calendar__update_event"]);
+
+export function invitesOthers(call: {
+	name: string;
+	arguments: Record<string, unknown>;
+}): boolean {
+	if (!CALENDAR_INVITES.has(call.name)) return false;
+	const value = call.arguments.attendeeEmails ?? call.arguments.attendees;
+	if (typeof value === "string") return value.trim().length > 0;
+	if (Array.isArray(value)) return value.length > 0;
+	return false;
+}
 
 /**
  * Whether a tool call must pass an Approval. Fail closed for MCP tools: only a
