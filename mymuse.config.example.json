@@ -1,0 +1,35 @@
+{
+  "owner": {
+    "name": "あなたの名前",
+    "email": "you@example.com"
+  },
+  "timezone": "Asia/Tokyo",
+  "model": {
+    "provider": "openai",
+    "id": "gpt-5.4-mini",
+    "thinkingLevel": "low"
+  },
+  "mcp": {
+    "gmail": "https://gmailmcp.googleapis.com/mcp/v1",
+    "calendar": "https://calendarmcp.googleapis.com/mcp/v1"
+  },
+  "schedule": {
+    "digest": "07:00",
+    "sweep": "17:00",
+    "dreaming": "23:30"
+  },
+  "limits": {
+    "draftsPerSweep": 10,
+    "dailyToolCalls": 200
+  },
+  "unanswered": {
+    "ageHours": 24,
+    "excludeLabels": [
+      "CATEGORY_PROMOTIONS",
+      "CATEGORY_UPDATES",
+      "CATEGORY_SOCIAL",
+      "CATEGORY_FORUMS"
+    ],
+    "ignoreSenders": []
+  }
+}

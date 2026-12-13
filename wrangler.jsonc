@@ -1,0 +1,16 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "mymuse",
+	"main": "src/hosts/worker/index.ts",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"ai": { "binding": "AI" },
+	"durable_objects": {
+		"bindings": [{ "name": "Muse", "class_name": "Muse" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Muse"] }],
+	"triggers": {
+		"crons": ["0 22 * * *", "30 14 * * *"]
+	},
+	"observability": { "enabled": true }
+}
