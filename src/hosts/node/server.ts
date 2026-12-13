@@ -74,7 +74,8 @@ export async function startServer(
 				// cannot make the process buffer anything. The dashboard shell itself
 				// stays public: it is where the Owner enters the token.
 				const pathname = new URL(message.url ?? "/", "http://localhost").pathname;
-				if (pathname.startsWith("/api/") && !authorized(message.headers.authorization, routeOptions)) {
+				const protectedPath = pathname.startsWith("/api/") && pathname !== "/api/health";
+				if (protectedPath && !authorized(message.headers.authorization, routeOptions)) {
 					response.writeHead(401, { "content-type": "application/json" });
 					response.end(JSON.stringify({ error: "unauthorized" }));
 					return;

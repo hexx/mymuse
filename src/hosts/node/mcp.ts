@@ -3,14 +3,8 @@ import type { JsonObject } from "@earendil-works/pi-durable";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { McpCallResult, McpContent, McpToolInfo, ToolSource } from "../../core/mcp/contract.ts";
+import { assertGoogleMcpUrl } from "../../core/mcp/origins.ts";
 import type { GoogleAuth } from "./auth/google.ts";
-
-/**
- * The only origins allowed to receive a Google access token. The URLs come from
- * an editable config file, so an allowlist is what stops a typo (or a hostile
- * edit) from shipping the token to another host.
- */
-const ALLOWED_HOSTS = new Set(["gmailmcp.googleapis.com", "calendarmcp.googleapis.com"]);
 
 /**
  * One Google Workspace MCP server, over Streamable HTTP. Google's servers
@@ -32,16 +26,7 @@ export class NodeToolSource implements ToolSource {
 		url: string;
 		auth?: GoogleAuth;
 	}): Promise<NodeToolSource> {
-		const endpoint = new URL(options.url);
-		if (endpoint.protocol !== "https:") {
-			throw new Error("Google の MCP は https でのみ接続します。");
-		}
-		const { host } = endpoint;
-		if (!ALLOWED_HOSTS.has(host)) {
-			throw new Error(
-				`${host} には接続しません。MCP の URL は Google のサーバー（${[...ALLOWED_HOSTS].join(", ")}）だけを許可しています。`,
-			);
-		}
+		const endpoint = assertGoogleMcpUrl(options.url);
 		const client = new Client({ name: "mymuse", version: "0.1.0" }, { capabilities: {} });
 		const auth = options.auth;
 		const transport = new StreamableHTTPClientTransport(endpoint, {

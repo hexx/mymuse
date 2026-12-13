@@ -110,6 +110,8 @@ describe("the Owner's HTTP surface", () => {
 		const { base } = await boot([{ text: "ok" }], "s3cret");
 		// The page is where the Owner enters the token, so it cannot require it.
 		expect((await fetch(`${base}/`)).status).toBe(200);
+		// Liveness must answer without credentials, or a monitor sees a dead host.
+		expect((await fetch(`${base}/api/health`)).status).toBe(200);
 		expect((await fetch(`${base}/api/status`)).status).toBe(401);
 	});
 

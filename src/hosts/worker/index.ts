@@ -7,6 +7,7 @@ import { MCPClientManager } from "agents/mcp/client";
 import { createAI } from "agents/models/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { resolveConfig } from "../../core/config.ts";
+import { assertGoogleMcpUrl } from "../../core/mcp/origins.ts";
 import type { Motion } from "../../core/motions.ts";
 import { createMuseRegistry } from "../../core/registry.ts";
 import { MuseRuntime } from "../../core/runtime.ts";
@@ -96,9 +97,18 @@ export class Muse extends DurableObject<Env> {
 		];
 		const known = new Set(this.#mcp.listServers().map((server) => server.id));
 		for (const [id, url] of servers) {
+			// Never hand the Google token to a host the config names but Google
+			// does not own.
+			assertGoogleMcpUrl(url);
 			if (known.has(id)) continue;
 			await this.#mcp.registerServer(id, { url, name: id, callbackUrl: this.#callbackUrl });
-			await this.#mcp.connectAndDiscover(id);
+		}
+		// A server that was registered but never discovered (its first attempt
+		// failed) is retried here rather than staying tool-less forever.
+		for (const [id] of servers) {
+			if (this.#mcp.listTools({ serverId: id }).length === 0) {
+				await this.#mcp.connectAndDiscover(id);
+			}
 		}
 		return servers.map(([id]) => id);
 	}

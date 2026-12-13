@@ -69,8 +69,9 @@ export async function handleRequest(
 	}
 
 	if (url.pathname === "/api/transcript" && request.method === "GET") {
-		const limit = Number(url.searchParams.get("limit") ?? 80);
-		const entries = await runtime.transcript(Number.isFinite(limit) ? Math.min(limit, 400) : 80);
+		const requested = Number(url.searchParams.get("limit") ?? 80);
+		const limit = Number.isFinite(requested) ? Math.min(Math.max(Math.trunc(requested), 1), 400) : 80;
+		const entries = await runtime.transcript(limit);
 		return json({ lines: projectTranscript(entries) });
 	}
 
