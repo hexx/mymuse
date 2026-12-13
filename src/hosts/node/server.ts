@@ -14,6 +14,20 @@ function isLoopback(host: string): boolean {
 	return host === "127.0.0.1" || host === "localhost" || host === "::1";
 }
 
+/**
+ * A loopback bind alone does not stop DNS rebinding: a hostile domain can
+ * resolve to 127.0.0.1, so the browser's Origin and the request's Host both
+ * carry the attacker's name and an Origin/Host comparison passes. The Host is
+ * therefore checked against the address we actually bound.
+ */
+function trustedHost(message: IncomingMessage, port: number): boolean {
+	const host = message.headers.host;
+	const allowed = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+	if (!host || !allowed.has(host)) return false;
+	const origin = message.headers.origin;
+	return origin === undefined || origin === `http://${host}`;
+}
+
 async function toRequest(message: IncomingMessage, host: string): Promise<Request | undefined> {
 	const url = new URL(message.url ?? "/", `http://${message.headers.host ?? host}`);
 	const headers = new Headers();
@@ -67,9 +81,15 @@ export async function startServer(
 		allowAnonymous: !options.token && isLoopback(options.host),
 	};
 
+	let boundPort = options.port;
 	const server = createServer((message, response) => {
 		void (async () => {
 			try {
+				if (routeOptions.allowAnonymous && !trustedHost(message, boundPort)) {
+					response.writeHead(403, { "content-type": "application/json" });
+					response.end(JSON.stringify({ error: "untrusted host" }));
+					return;
+				}
 				// Refuse API calls before reading the body, so an unauthenticated caller
 				// cannot make the process buffer anything. The dashboard shell itself
 				// stays public: it is where the Owner enters the token.
@@ -101,6 +121,7 @@ export async function startServer(
 
 	const address = server.address();
 	const port = typeof address === "object" && address ? address.port : options.port;
+	boundPort = port;
 	return {
 		url: `http://${options.host}:${port}`,
 		port,

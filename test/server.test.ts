@@ -108,6 +108,30 @@ describe("the Owner's HTTP surface", () => {
 		expect(status.halted).toBe(false);
 	});
 
+	it("refuses a Host that resolves to loopback through another name", async () => {
+		const { base } = await boot([{ text: "ok" }]);
+		const port = Number(new URL(base).port);
+		const { request } = await import("node:http");
+		const status = await new Promise<number>((resolve, reject) => {
+			const req = request(
+				{
+					host: "127.0.0.1",
+					port,
+					path: "/api/status",
+					method: "GET",
+					headers: { host: "attacker.example" },
+				},
+				(response) => {
+					response.resume();
+					resolve(response.statusCode ?? 0);
+				},
+			);
+			req.on("error", reject);
+			req.end();
+		});
+		expect(status).toBe(403);
+	});
+
 	it("refuses to bind publicly without a token", async () => {
 		const scripted = scriptedModel([{ text: "ok" }]);
 		const runtime = await MuseRuntime.open({

@@ -93,6 +93,13 @@ describe("the Owner-only send rule", () => {
 		expect(isOwnerOnly(send({ to: "aiko@example.com" }, "gmail__forward"), config)).toBe(false);
 	});
 
+	it("fails closed when a reply's recipients are not in its arguments", () => {
+		// `reply` names a message, not recipients, so the Owner is unknowable from
+		// the call: it must take the Approval path, never the owner-only bypass.
+		expect(isOwnerOnly(send({ messageId: "m-1", body: "hi" }, "gmail__reply"), config)).toBe(false);
+		expect(isOwnerOnly(send({}, "gmail__forward"), config)).toBe(false);
+	});
+
 	it("never exempts a tool that is not a send", () => {
 		expect(isOwnerOnly(send({ to: "owner@example.com" }, "gmail__create_draft"), config)).toBe(false);
 	});
