@@ -17,6 +17,28 @@ describe("config", () => {
 		expect(config.limits.draftsPerSweep).toBe(DEFAULT_CONFIG.limits.draftsPerSweep);
 	});
 
+	it("refuses a config that would fail later", () => {
+		expect(() => resolveConfig({ timezone: "Mars/Olympus" })).toThrow(/timezone/);
+		expect(() => resolveConfig({ limits: { dailyToolCalls: 0 } })).toThrow(/limits\.dailyToolCalls/);
+		expect(() => resolveConfig({ schedule: { digest: "7am" } })).toThrow(/schedule\.digest/);
+		expect(() => resolveConfig({ owner: { email: "not-an-address" } })).toThrow(/owner\.email/);
+		expect(() => resolveConfig({ mcp: { gmail: "http://gmailmcp.googleapis.com/x" } })).toThrow(/https/);
+	});
+
+	it("resolves a wall clock that falls inside a spring-forward gap", () => {
+		// 02:30 on 2027-03-14 does not exist in New York; the convention is the
+		// first instant after the gap, 03:30 local.
+		const now = Date.UTC(2027, 2, 14, 0, 0);
+		const next = nextOccurrence("America/New_York", "02:30", now);
+		const local = new Intl.DateTimeFormat("en-CA", {
+			timeZone: "America/New_York",
+			hour: "2-digit",
+			minute: "2-digit",
+			hour12: false,
+		}).format(new Date(next));
+		expect(local).toBe("03:30");
+	});
+
 	it("treats a missing patch as the defaults", () => {
 		expect(resolveConfig(undefined)).toEqual(DEFAULT_CONFIG);
 	});

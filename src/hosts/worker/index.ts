@@ -105,6 +105,13 @@ export class Muse extends DurableObject<Env> {
 
 	async fetch(request: Request): Promise<Response> {
 		const { pathname } = new URL(request.url);
+		// Answer liveness before touching the harness: opening it connects to
+		// Google, and a slow dependency must not make health look down.
+		if (pathname === "/api/health") {
+			return new Response(JSON.stringify({ ok: true }), {
+				headers: { "content-type": "application/json" },
+			});
+		}
 		// Fail closed. A public host without a token must not expose the kill
 		// switch, the transcript, or `/api/approve`.
 		if (!this.env.MYMUSE_TOKEN && pathname !== "/api/health") {
@@ -139,7 +146,7 @@ export default {
 			console.error(`[muse] MYMUSE_TOKEN が未設定のため ${motion} を起動できません。`);
 			return;
 		}
-		await env.Muse.getByName("owner").fetch(
+		const response = await env.Muse.getByName("owner").fetch(
 			new Request("https://muse.invalid/api/motion", {
 				method: "POST",
 				headers: {
@@ -149,5 +156,8 @@ export default {
 				body: JSON.stringify({ motion }),
 			}),
 		);
+		if (!response.ok) {
+			console.error(`[muse] ${motion} を起動できませんでした: ${response.status}`);
+		}
 	},
 };

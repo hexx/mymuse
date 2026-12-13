@@ -18,6 +18,7 @@ import {
 	type InputKind,
 } from "./documents.ts";
 import type { ToolSource } from "./mcp/contract.ts";
+import { requiresApproval } from "./mcp/exposure.ts";
 import { createMuseRegistry } from "./registry.ts";
 import { MOTION_INPUT, motionPrompt, type Motion } from "./motions.ts";
 
@@ -176,6 +177,7 @@ export class MuseRuntime {
 				| { kind: "model"; assistant: string; callId: string }
 				| { kind: "nested"; call: { name: string; arguments: JsonObject } };
 			if (input.kind === "nested") {
+				if (!requiresApproval(input.call.name)) continue;
 				pending.push({
 					taskId: String(task.record.id),
 					tool: input.call.name,
@@ -190,7 +192,7 @@ export class MuseRuntime {
 			const call = blocks.find(
 				(block) => block.type === "toolCall" && block.id === input.callId,
 			);
-			if (call && call.type === "toolCall") {
+			if (call && call.type === "toolCall" && requiresApproval(call.name)) {
 				pending.push({
 					taskId: String(task.record.id),
 					tool: call.name,

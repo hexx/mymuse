@@ -15,8 +15,10 @@ export const MOTION_INPUT: Record<Motion, InputKind> = {
  * come from the config so changing `unanswered` changes what the model is told.
  */
 function unansweredQuery(config: MuseConfig): string {
-	const days = Math.max(2, Math.ceil(config.unanswered.ageHours / 24) + 1);
-	const parts = ["in:inbox", "-from:me", `newer_than:${days}d`];
+	// `newer_than` bounds the search, it is not the age rule: a thread can be
+	// unanswered for 24 hours and still be two weeks old. The age test is stated
+	// separately, and the model compares each thread's last message time.
+	const parts = ["in:inbox", "-from:me", "newer_than:30d"];
 	for (const label of config.unanswered.excludeLabels) parts.push(`-label:${label}`);
 	for (const sender of config.unanswered.ignoreSenders) parts.push(`-from:${sender}`);
 	return parts.join(" ");

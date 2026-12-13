@@ -54,9 +54,15 @@ const APPROVAL_TOOLS = new Set([
 	"calendar__delete_event",
 ]);
 
-/** Whether a qualified tool name must pass an Approval before it runs. */
+/**
+ * Whether a tool call must pass an Approval. Fail closed for MCP tools: only a
+ * name we explicitly classified as model-visible is exempt, so an unclassified
+ * tool cannot be reached from code without the gate. Muse's own tools have no
+ * `__` and carry their own semantics.
+ */
 export function requiresApproval(qualifiedName: string): boolean {
-	return APPROVAL_TOOLS.has(qualifiedName);
+	if (!qualifiedName.includes("__")) return false;
+	return !MODEL_TOOLS.has(qualifiedName);
 }
 
 export type Exposure = {
@@ -82,7 +88,9 @@ export function exposureFor(tool: McpToolInfo): Exposure {
 		// A tool we have never seen is reachable from code but hidden from the model,
 		// until someone classifies it.
 		deferred: !known,
-		replay: tool.readOnly ? "safe" : "unsafe",
+		// Replay safety is our classification, not the server's self-description:
+		// a mutating tool that claims to be read-only must not be replayed.
+		replay: tool.readOnly && MODEL_TOOLS.has(qualifiedName) ? "safe" : "unsafe",
 	};
 }
 

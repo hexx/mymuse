@@ -102,7 +102,7 @@ self-report alone — the drafts in Gmail are the evidence.
 ## Verification
 
 ```bash
-npm test          # 31 tests, including a real process crash
+npm test          # 37 tests, including a real process crash
 npm run typecheck
 npm run worker:check   # wrangler deploy --dry-run
 ```
@@ -129,6 +129,11 @@ npx wrangler deploy
 `MYMUSE_CONFIG` (a JSON string) overrides the config. The Worker host uses
 Workers AI through the `AI` binding and requires a Web-application OAuth client
 with an HTTPS callback — see [`docs/google-oauth.md`](./docs/google-oauth.md).
+
+**Cron is a deploy-time setting on the Worker.** `wrangler.jsonc` declares three
+triggers, and `src/hosts/worker/index.ts` maps each to a Motion. If you change
+`schedule` in the config, change the triggers to match: unlike the Node host,
+the Worker cannot reschedule itself from a JSON file.
 
 ## Reading
 

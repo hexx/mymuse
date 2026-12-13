@@ -32,7 +32,11 @@ export class NodeToolSource implements ToolSource {
 		url: string;
 		auth?: GoogleAuth;
 	}): Promise<NodeToolSource> {
-		const { host } = new URL(options.url);
+		const endpoint = new URL(options.url);
+		if (endpoint.protocol !== "https:") {
+			throw new Error("Google の MCP は https でのみ接続します。");
+		}
+		const { host } = endpoint;
 		if (!ALLOWED_HOSTS.has(host)) {
 			throw new Error(
 				`${host} には接続しません。MCP の URL は Google のサーバー（${[...ALLOWED_HOSTS].join(", ")}）だけを許可しています。`,
@@ -40,7 +44,7 @@ export class NodeToolSource implements ToolSource {
 		}
 		const client = new Client({ name: "mymuse", version: "0.1.0" }, { capabilities: {} });
 		const auth = options.auth;
-		const transport = new StreamableHTTPClientTransport(new URL(options.url), {
+		const transport = new StreamableHTTPClientTransport(endpoint, {
 			...(auth
 				? {
 						fetch: async (url: string | URL, init?: RequestInit) => {

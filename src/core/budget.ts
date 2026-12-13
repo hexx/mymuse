@@ -37,15 +37,20 @@ export async function reserveToolCall(
 }
 
 /**
- * Charge every tool call to the budget, not only the MCP ones. A parked call
- * reserves once: after a wake `execute()` runs again, and the wake is not a new
- * call.
+ * Charge every tool call to the budget, not only the MCP ones.
  */
 export function budgeted(tool: ToolRegistration, config: MuseConfig): ToolRegistration {
 	return {
 		...tool,
 		execute: async (args: never, api: ToolExecutionApi, context: Context) => {
-			if (!api.wake) await reserveToolCall(config, api, context);
+			// A call parked for Approval has not been charged yet: the hook stops it
+			// before execute() runs, and execute() runs again after the wake. Charge
+			// once per task, not once per attempt.
+			const charged = await api.memo<boolean>("budget.charged", context);
+			if (!charged) {
+				await reserveToolCall(config, api, context);
+				await api.memo("budget.charged", true, context);
+			}
 			return tool.execute(args, api, context);
 		},
 	} as ToolRegistration;

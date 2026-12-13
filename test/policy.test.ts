@@ -46,6 +46,13 @@ describe("tool exposure", () => {
 		expect(exposureFor(tool("gmail", "create_draft", false)).replay).toBe("unsafe");
 	});
 
+	it("fails closed for an unclassified MCP tool", () => {
+		expect(requiresApproval("gmail__brand_new_tool")).toBe(true);
+		expect(requiresApproval("gmail__search_threads")).toBe(false);
+		// Muse's own tools are not MCP tools and are not gated by this predicate.
+		expect(requiresApproval("send_digest")).toBe(false);
+	});
+
 	it("requires approval for the outbound and destructive set", () => {
 		expect(requiresApproval("gmail__send_message")).toBe(true);
 		expect(requiresApproval("calendar__delete_event")).toBe(true);

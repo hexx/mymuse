@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
+import { BudgetDoc } from "../src/core/documents.ts";
 import { MuseRuntime } from "../src/core/runtime.ts";
 import { scriptedModel } from "../src/testing/scripted-model.ts";
 import { defaultFixtures, FakeGoogle } from "./fake-google.ts";
@@ -12,6 +13,16 @@ function config(dailyToolCalls: number) {
 		model: { provider: "scripted", id: "scripted-turn" },
 		limits: { dailyToolCalls },
 	});
+}
+
+async function waitFor<T>(probe: () => Promise<T | undefined>, timeoutMs = 3000): Promise<T> {
+	const deadline = Date.now() + timeoutMs;
+	for (;;) {
+		const value = await probe();
+		if (value !== undefined) return value;
+		if (Date.now() > deadline) throw new Error("timed out waiting for a condition");
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
 }
 
 describe("the daily tool budget", () => {
@@ -45,6 +56,35 @@ describe("the daily tool budget", () => {
 			.map((message) => ("content" in message ? JSON.stringify(message.content) : ""))
 			.join("\n");
 		expect(text).toContain("上限");
+		await runtime.close();
+	});
+
+	it("charges an approved call once, and does not block it on the way back", async () => {
+		const google = new FakeGoogle(defaultFixtures());
+		const scripted = scriptedModel([
+			{ toolCalls: [{ name: "approved_send", arguments: { draftId: "draft-1" } }] },
+			{ text: "送信しました。" },
+		]);
+		// Exactly two slots: approved_send plus the nested send_message. A second
+		// charge on the wake would exceed the cap and block an approved call.
+		const runtime = await MuseRuntime.open({
+			config: config(2),
+			models: scripted.models,
+			storage: new MemoryStorage(),
+			sources: [google],
+			context: BACKGROUND_CONTEXT,
+		});
+
+		const submission = await runtime.say("これを送って", { steer: true });
+		const approval = await waitFor(async () => (await runtime.pending())[0]);
+		await runtime.approve(approval.taskId, true);
+		const settled = await submission.wait(BACKGROUND_CONTEXT);
+
+		expect(settled.status).toBe("done");
+		expect(google.sent).toHaveLength(1);
+		const root = await runtime.root();
+		const budget = await runtime.harness.snapshot(BudgetDoc, root.id, BACKGROUND_CONTEXT);
+		expect(budget?.calls).toBe(2);
 		await runtime.close();
 	});
 

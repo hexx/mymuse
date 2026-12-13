@@ -7,7 +7,8 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
-import type { MuseConfig } from "../config.ts";
+import { todayIn, type MuseConfig } from "../config.ts";
+import { DraftsDoc } from "../documents.ts";
 import type { McpContent, McpToolInfo, ToolSource } from "./contract.ts";
 import { exposureFor, isRegistrableTool } from "./exposure.ts";
 
@@ -32,6 +33,24 @@ function toOutput(content: McpContent[]): Output {
 	return output;
 }
 
+/** Drafts per day, enforced rather than asked for in the prompt. */
+async function reserveDraft(config: MuseConfig, api: ToolExecutionApi, context: Context): Promise<void> {
+	await api.commit(async (tx) => {
+		const drafts = await tx.doc(DraftsDoc, api.conversationId);
+		const day = todayIn(config.timezone, api.now());
+		if (drafts.day !== day) {
+			drafts.day = day;
+			drafts.count = 0;
+		}
+		if (drafts.count >= config.limits.draftsPerSweep) {
+			throw new Error(
+				`下書きの上限（1日 ${config.limits.draftsPerSweep} 件）に達しました。残りは「要判断」として報告してください。`,
+			);
+		}
+		drafts.count += 1;
+	}, context);
+}
+
 function toRegistration(tool: McpToolInfo, source: ToolSource, config: MuseConfig): ToolRegistration | undefined {
 	const exposure = exposureFor(tool);
 	if (!isRegistrableTool(exposure)) return undefined;
@@ -44,7 +63,10 @@ function toRegistration(tool: McpToolInfo, source: ToolSource, config: MuseConfi
 		callers: exposure.offeredToModel ? (["model", "tools"] as const) : (["tools"] as const),
 		...(exposure.deferred ? { deferred: true as const } : {}),
 		outputLimits: { maxBytes: 48_000, retain: "head" as const },
-		execute: async (args: JsonObject, _api: ToolExecutionApi, context: Context) => {
+		execute: async (args: JsonObject, api: ToolExecutionApi, context: Context) => {
+			if (exposure.qualifiedName === "gmail__create_draft") {
+				await reserveDraft(config, api, context);
+			}
 			const result = await source.call(tool.name, args, context);
 			return {
 				output: toOutput(result.content),

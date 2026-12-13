@@ -70,9 +70,11 @@ export async function startServer(
 	const server = createServer((message, response) => {
 		void (async () => {
 			try {
-				// Refuse before reading the body, so an unauthenticated caller cannot
-				// make the process buffer anything.
-				if (!authorized(message.headers.authorization, routeOptions)) {
+				// Refuse API calls before reading the body, so an unauthenticated caller
+				// cannot make the process buffer anything. The dashboard shell itself
+				// stays public: it is where the Owner enters the token.
+				const pathname = new URL(message.url ?? "/", "http://localhost").pathname;
+				if (pathname.startsWith("/api/") && !authorized(message.headers.authorization, routeOptions)) {
 					response.writeHead(401, { "content-type": "application/json" });
 					response.end(JSON.stringify({ error: "unauthorized" }));
 					return;

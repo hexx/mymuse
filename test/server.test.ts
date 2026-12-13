@@ -106,6 +106,13 @@ describe("the Owner's HTTP surface", () => {
 		await runtime.close();
 	});
 
+	it("serves the dashboard shell without a token, but no API", async () => {
+		const { base } = await boot([{ text: "ok" }], "s3cret");
+		// The page is where the Owner enters the token, so it cannot require it.
+		expect((await fetch(`${base}/`)).status).toBe(200);
+		expect((await fetch(`${base}/api/status`)).status).toBe(401);
+	});
+
 	it("rejects API calls without the bearer token when one is configured", async () => {
 		const { base } = await boot([{ text: "ok" }], "s3cret");
 		expect((await fetch(`${base}/api/status`)).status).toBe(401);

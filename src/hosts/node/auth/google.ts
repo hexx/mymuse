@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 export type GoogleCredentials = { clientId: string; clientSecret: string };
@@ -45,6 +45,7 @@ export class GoogleAuth {
 	readonly #credentials: GoogleCredentials;
 	readonly #path: string;
 	#tokens: GoogleTokens | undefined;
+	#refreshing: Promise<string> | undefined;
 
 	constructor(credentials: GoogleCredentials, path: string) {
 		this.#credentials = credentials;
@@ -68,8 +69,12 @@ export class GoogleAuth {
 
 	async save(tokens: GoogleTokens): Promise<void> {
 		await mkdir(dirname(this.#path), { recursive: true });
-		await writeFile(this.#path, JSON.stringify(tokens, null, 2), { mode: 0o600 });
-		await chmod(this.#path, 0o600).catch(() => undefined);
+		// Write beside the target and rename: a crash mid-write must not leave a
+		// truncated token file that looks like a corrupt login.
+		const temporary = `${this.#path}.tmp`;
+		await writeFile(temporary, JSON.stringify(tokens, null, 2), { mode: 0o600 });
+		await chmod(temporary, 0o600).catch(() => undefined);
+		await rename(temporary, this.#path);
 		this.#tokens = tokens;
 	}
 
@@ -77,10 +82,17 @@ export class GoogleAuth {
 		const tokens = await this.load();
 		if (!tokens) throw new Error("Google に未サインインです。`mymuse auth` を実行してください。");
 		if (tokens.expires > Date.now() + 60_000) return tokens.access;
-		const refreshed = await refresh(this.#credentials, tokens.refresh);
-		const merged = { ...tokens, ...refreshed };
-		await this.save(merged);
-		return merged.access;
+		// One refresh at a time: a burst of MCP calls must not race to rotate the
+		// same refresh token and overwrite each other's file.
+		this.#refreshing ??= (async () => {
+			const refreshed = await refresh(this.#credentials, tokens.refresh);
+			const merged = { ...tokens, ...refreshed };
+			await this.save(merged);
+			return merged.access;
+		})().finally(() => {
+			this.#refreshing = undefined;
+		});
+		return this.#refreshing;
 	}
 }
 

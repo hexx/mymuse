@@ -8,7 +8,7 @@ import {
 	type ToolHookCall,
 } from "@earendil-works/pi-durable";
 import { todayIn, type MuseConfig } from "../config.ts";
-import { ApprovalDecision, BudgetDoc, ControlDoc } from "../documents.ts";
+import { ApprovalDecision, ControlDoc, DraftsDoc } from "../documents.ts";
 import { isOwnerOnly, requiresApproval } from "../mcp/exposure.ts";
 
 /** How long an Approval question stays open before the parked call gives up. */
@@ -34,12 +34,17 @@ export function policyExtension(config: MuseConfig): Extension {
 						return { block: `Muse は停止中です（${control.reason ?? "理由なし"}）。POST /halt を解除してください。` };
 					}
 
-					const budget = await api.snapshot(BudgetDoc, api.conversationId, context);
+					// The budget itself is reserved atomically in the tool wrapper; a
+					// check here would wrongly block a call that already reserved a slot
+					// before it parked for Approval.
 					const day = todayIn(config.timezone, api.now());
-					if (budget?.day === day && budget.calls >= config.limits.dailyToolCalls) {
-						return {
-							block: `1日のツール呼び出し上限（${config.limits.dailyToolCalls}回）に達しました。`,
-						};
+					if (call.name === "gmail__create_draft") {
+						const drafts = await api.snapshot(DraftsDoc, api.conversationId, context);
+						if (drafts?.day === day && drafts.count >= config.limits.draftsPerSweep) {
+							return {
+								block: `下書きの上限（1日 ${config.limits.draftsPerSweep} 件）に達しました。残りは要判断として報告してください。`,
+							};
+						}
 					}
 
 					if (!requiresApproval(call.name)) return undefined;

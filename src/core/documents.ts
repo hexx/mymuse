@@ -40,6 +40,22 @@ export const BudgetDoc = defineDoc<BudgetState>({
 	checkpointWhen: () => false,
 });
 
+/**
+ * Drafts created today. `limits.draftsPerSweep` is enforced through this, because
+ * a prompt that says "at most ten" is a suggestion a loop can ignore.
+ */
+export type DraftsState = { day: string; count: number };
+
+export const DraftsDoc = defineDoc<DraftsState>({
+	kind: "app.drafts",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "initial",
+	initial: () => ({ day: "", count: 0 }),
+	checkpointWhen: () => false,
+});
+
 /** What Muse has sent to the Owner, so the dashboard can show it and a retry cannot double-send silently. */
 export type OutboxState = { sent: { at: number; to: string; subject: string }[] };
 
