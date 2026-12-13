@@ -112,8 +112,14 @@ Copy the **Client ID** and **Client secret**.
 
 - Application type: **Web application**
 - Name: `Muse Worker`
-- Authorized redirect URI: `https://<your-worker-host>/oauth/callback`
+- Authorized redirect URIs:
+  - `https://<your-worker-host>/oauth/callback`
+  - `http://127.0.0.1:8765/callback` (used once, below, to mint the Worker's refresh token)
 - **Select "Use this client for an AI-powered agent".**
+
+> **A refresh token belongs to the client that issued it.** The token from step 5
+> was issued to the Desktop client, so the Worker cannot exchange it with the
+> Web client's credentials (`invalid_grant`). Mint a second one below.
 
 Checkpoint (both): the client's row in the Clients table shows the agent flag.
 A client without it is refused by the MCP servers with `403` / "caller does not
@@ -171,19 +177,32 @@ If instead you see `403` / "caller does not have permission":
 
 ## 7. Deploying the Worker host
 
+**First mint a refresh token for the Worker's own client**, using the Web
+client's ID/secret (step 4b) and its loopback redirect URI:
+
 ```bash
-npx wrangler secret put GOOGLE_CLIENT_ID
-npx wrangler secret put GOOGLE_CLIENT_SECRET
-npx wrangler secret put GOOGLE_REFRESH_TOKEN     # from .mymuse/google-tokens.json
-npx wrangler secret put MYMUSE_TOKEN             # protects the dashboard/API
-npx wrangler secret put MYMUSE_CALLBACK          # https://<your-worker-host>
+export GOOGLE_CLIENT_ID=<Muse Worker client id>
+export GOOGLE_CLIENT_SECRET=<Muse Worker client secret>
+npm run muse -- auth --out .mymuse/worker-tokens.json
+```
+
+Then deploy:
+
+```bash
+npx wrangler secret put GOOGLE_CLIENT_ID        # the WEB client id
+npx wrangler secret put GOOGLE_CLIENT_SECRET    # the WEB client secret
+npx wrangler secret put GOOGLE_REFRESH_TOKEN    # from .mymuse/worker-tokens.json
+npx wrangler secret put MYMUSE_TOKEN            # protects the dashboard/API
+npx wrangler secret put MYMUSE_CALLBACK         # https://<your-worker-host>
 npx wrangler deploy
 ```
 
+A Worker cannot show a browser, so it cannot re-consent on its own: if the
+refresh token is revoked, repeat the two commands above.
+
 The Worker mints access tokens from the refresh token in
 `src/hosts/worker/google-provider.ts` and caches them in the Durable Object's
-storage. If Google ever requires re-consent, the Worker cannot show a browser:
-it tells you to re-run `mymuse auth` locally and update the secret.
+storage.
 
 ---
 

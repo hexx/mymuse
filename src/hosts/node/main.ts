@@ -67,7 +67,11 @@ async function serve(): Promise<void> {
 }
 
 async function auth(): Promise<void> {
-	const auth = new GoogleAuth(credentialsFromEnv(), TOKENS_PATH);
+	// A refresh token is bound to the OAuth client that issued it, so the Worker
+	// needs a token minted by its own (Web) client, not the Desktop one. `--out`
+	// lets the same command produce that token.
+	const out = flag("--out", TOKENS_PATH) ?? TOKENS_PATH;
+	const auth = new GoogleAuth(credentialsFromEnv(), out);
 	await login({
 		credentials: credentialsFromEnv(),
 		auth,
@@ -78,7 +82,7 @@ async function auth(): Promise<void> {
 			console.log("\n待機中...");
 		},
 	});
-	console.log(`[muse] トークンを保存しました: ${TOKENS_PATH}`);
+	console.log(`[muse] トークンを保存しました: ${out}`);
 }
 
 async function init(): Promise<void> {
@@ -161,7 +165,7 @@ async function main(): Promise<void> {
 					"使い方: mymuse <command>",
 					"",
 					"  init                  設定ファイルを作る",
-					"  auth                  Google にサインインする",
+					"  auth [--out path]     Google にサインインする（--out で保存先を変える）",
 					"  serve                 エージェントとダッシュボードを起動する",
 					"  status                状態を見る",
 					"  pending               承認待ちを見る",
