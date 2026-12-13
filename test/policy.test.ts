@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { resolveConfig } from "../src/core/config.ts";
+import { exposureFor, isOwnerOnly, requiresApproval } from "../src/core/mcp/exposure.ts";
+import type { McpToolInfo } from "../src/core/mcp/contract.ts";
+
+const config = resolveConfig({ owner: { name: "Hexx", email: "owner@example.com" } });
+
+function tool(server: string, name: string, readOnly = true): McpToolInfo {
+	return {
+		server,
+		name,
+		description: "",
+		inputSchema: { type: "object" },
+		readOnly,
+		destructive: false,
+	};
+}
+
+describe("tool exposure", () => {
+	it("offers reads and drafts to the model", () => {
+		expect(exposureFor(tool("gmail", "search_threads")).offeredToModel).toBe(true);
+		expect(exposureFor(tool("gmail", "create_draft", false)).offeredToModel).toBe(true);
+		expect(exposureFor(tool("calendar", "create_event", false)).offeredToModel).toBe(true);
+	});
+
+	it("hides every action that leaves the account or destroys something", () => {
+		for (const name of ["send_message", "reply", "forward", "trash_thread", "apply_sensitive_message_label"]) {
+			const exposure = exposureFor(tool("gmail", name, false));
+			expect(exposure.offeredToModel, name).toBe(false);
+			expect(exposure.requiresApproval || !exposure.deferred, name).toBe(true);
+		}
+		expect(exposureFor(tool("calendar", "delete_event", false)).offeredToModel).toBe(false);
+	});
+
+	it("keeps a tool nobody classified reachable but deferred and unoffered", () => {
+		const exposure = exposureFor(tool("gmail", "brand_new_tool", false));
+		expect(exposure.offeredToModel).toBe(false);
+		expect(exposure.deferred).toBe(true);
+		expect(exposure.replay).toBe("unsafe");
+	});
+
+	it("marks reads replay-safe and writes replay-unsafe", () => {
+		expect(exposureFor(tool("gmail", "get_thread")).replay).toBe("safe");
+		expect(exposureFor(tool("gmail", "create_draft", false)).replay).toBe("unsafe");
+	});
+
+	it("requires approval for the outbound and destructive set", () => {
+		expect(requiresApproval("gmail__send_message")).toBe(true);
+		expect(requiresApproval("calendar__delete_event")).toBe(true);
+		expect(requiresApproval("gmail__create_draft")).toBe(false);
+	});
+
+	it("builds pi tool names that satisfy pi's naming rule", () => {
+		expect(exposureFor(tool("gmail", "search_threads")).qualifiedName).toBe("gmail__search_threads");
+		expect(exposureFor(tool("gmail", "search_threads")).qualifiedName).toMatch(/^[a-z][a-z0-9_-]*$/);
+	});
+});
+
+describe("the Owner-only send rule", () => {
+	const send = (args: Record<string, unknown>, name = "gmail__send_message") => ({ name, arguments: args });
+
+	it("allows mail addressed only to the Owner", () => {
+		expect(isOwnerOnly(send({ to: "owner@example.com" }), config)).toBe(true);
+		expect(isOwnerOnly(send({ to: "OWNER@example.com" }), config)).toBe(true);
+		expect(isOwnerOnly(send({ to: ["owner@example.com"] }), config)).toBe(true);
+	});
+
+	it("refuses mail that reaches anyone else, in any field", () => {
+		expect(isOwnerOnly(send({ to: "owner@example.com", cc: "aiko@example.com" }), config)).toBe(false);
+		expect(isOwnerOnly(send({ to: "aiko@example.com" }), config)).toBe(false);
+		expect(isOwnerOnly(send({ to: "owner@example.com, aiko@example.com" }), config)).toBe(false);
+		expect(isOwnerOnly(send({ to: "" }), config)).toBe(false);
+	});
+
+	it("applies to reply and forward, which also leave the account", () => {
+		expect(isOwnerOnly(send({ to: "owner@example.com" }, "gmail__reply"), config)).toBe(true);
+		expect(isOwnerOnly(send({ to: "aiko@example.com" }, "gmail__forward"), config)).toBe(false);
+	});
+
+	it("never exempts a tool that is not a send", () => {
+		expect(isOwnerOnly(send({ to: "owner@example.com" }, "gmail__create_draft"), config)).toBe(false);
+	});
+});

@@ -1,0 +1,134 @@
+/** How much thinking Muse may spend on a turn. */
+export type ThinkingLevel = "minimal" | "low" | "medium" | "high";
+
+/** Everything the Owner configured, in one place. Secrets live in the environment, never here. */
+export type MuseConfig = {
+	owner: { name: string; email: string };
+	timezone: string;
+	model: {
+		/** A pi-ai provider id the host registered, such as `openai`. */
+		provider: string;
+		id: string;
+		thinkingLevel: ThinkingLevel;
+	};
+	mcp: { gmail: string; calendar: string };
+	/** Local times, `HH:MM`, in `timezone`. */
+	schedule: { digest: string; sweep: string; dreaming: string };
+	limits: { draftsPerSweep: number; dailyToolCalls: number };
+	/** What makes a thread count toward the Goal. */
+	unanswered: { ageHours: number; excludeLabels: string[]; ignoreSenders: string[] };
+};
+
+export const DEFAULT_CONFIG: MuseConfig = {
+	owner: { name: "Owner", email: "owner@example.com" },
+	timezone: "Asia/Tokyo",
+	model: { provider: "openai", id: "gpt-5.4-mini", thinkingLevel: "low" },
+	mcp: {
+		gmail: "https://gmailmcp.googleapis.com/mcp/v1",
+		calendar: "https://calendarmcp.googleapis.com/mcp/v1",
+	},
+	schedule: { digest: "07:00", sweep: "17:00", dreaming: "23:30" },
+	limits: { draftsPerSweep: 10, dailyToolCalls: 200 },
+	unanswered: {
+		ageHours: 24,
+		excludeLabels: ["CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"],
+		ignoreSenders: [],
+	},
+};
+
+function merge<T extends Record<string, unknown>>(base: T, patch: unknown): T {
+	if (patch === null || typeof patch !== "object") return base;
+	const merged: Record<string, unknown> = { ...base };
+	for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
+		const current = (base as Record<string, unknown>)[key];
+		merged[key] =
+			value !== null &&
+			typeof value === "object" &&
+			!Array.isArray(value) &&
+			current !== null &&
+			typeof current === "object" &&
+			!Array.isArray(current)
+				? merge(current as Record<string, unknown>, value)
+				: value;
+	}
+	return merged as T;
+}
+
+/** Merge a partial config file over the defaults; unknown keys are kept out of the result's type but harmless. */
+export function resolveConfig(patch: unknown): MuseConfig {
+	const merged = merge(DEFAULT_CONFIG as unknown as Record<string, unknown>, patch) as unknown;
+	return merged as MuseConfig;
+}
+
+/** Today's date in the Owner's timezone, as `YYYY-MM-DD`. */
+export function todayIn(timezone: string, now: number = Date.now()): string {
+	return new Intl.DateTimeFormat("en-CA", {
+		timeZone: timezone,
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).format(new Date(now));
+}
+
+/** The wall-clock time `hhmm` today in `timezone`, as epoch milliseconds. */
+export function nextOccurrence(timezone: string, hhmm: string, now: number = Date.now()): number {
+	const [hour, minute] = hhmm.split(":").map(Number);
+	const parts = partsIn(timezone, now);
+	const target = zonedEpoch(
+		timezone,
+		parts.year,
+		parts.month,
+		parts.day,
+		hour ?? 7,
+		minute ?? 0,
+	);
+	return target > now ? target : target + 24 * 60 * 60 * 1000;
+}
+
+function partsIn(timezone: string, now: number) {
+	const format = new Intl.DateTimeFormat("en-CA", {
+		timeZone: timezone,
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+		hour12: false,
+	});
+	const values: Record<string, number> = {};
+	for (const part of format.formatToParts(new Date(now))) {
+		if (part.type !== "literal") values[part.type] = Number(part.value);
+	}
+	return {
+		year: values.year ?? 1970,
+		month: values.month ?? 1,
+		day: values.day ?? 1,
+		hour: values.hour ?? 0,
+		minute: values.minute ?? 0,
+	};
+}
+
+/** The epoch time a wall clock in `timezone` names, by correcting a UTC guess with the zone's offset there. */
+function zonedEpoch(
+	timezone: string,
+	year: number,
+	month: number,
+	day: number,
+	hour: number,
+	minute: number,
+): number {
+	const guess = Date.UTC(year, month - 1, day, hour, minute);
+	const seen = partsIn(timezone, guess);
+	const asUtc = Date.UTC(seen.year, seen.month - 1, seen.day, seen.hour, seen.minute);
+	const offset = asUtc - guess;
+	const first = guess - offset;
+	const check = partsIn(timezone, first);
+	const corrected = Date.UTC(
+		check.year,
+		check.month - 1,
+		check.day,
+		check.hour,
+		check.minute,
+	);
+	return first + (guess - corrected);
+}

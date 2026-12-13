@@ -1,0 +1,108 @@
+import type { MuseConfig } from "./config.ts";
+import type { InputKind } from "./documents.ts";
+
+export type Motion = "digest" | "sweep" | "briefing" | "dreaming";
+
+export const MOTION_INPUT: Record<Motion, InputKind> = {
+	digest: "app.motion.digest",
+	sweep: "app.motion.sweep",
+	briefing: "app.motion.briefing",
+	dreaming: "app.motion.dreaming",
+};
+
+function isoIn(config: MuseConfig, at: number): string {
+	return new Intl.DateTimeFormat("sv-SE", {
+		timeZone: config.timezone,
+		dateStyle: "short",
+		timeStyle: "short",
+	}).format(new Date(at));
+}
+
+/**
+ * The one thing a Motion is a Motion of: a standing instruction, not a
+ * conversation turn. Each is written to be repeatable — running the same Motion
+ * tomorrow must not depend on how today's went.
+ */
+export function motionPrompt(motion: Motion, config: MuseConfig, now: number = Date.now()): string {
+	const today = isoIn(config, now);
+	switch (motion) {
+		case "digest":
+			return [
+				`朝のダイジェスト（${today}, ${config.timezone}）。`,
+				"",
+				"1. calendar__list_events で今日の予定を取る（calendarId は primary）。",
+				"2. gmail__search_threads で未返信スレッドを探す。query は `in:inbox -from:me newer_than:2d` から始め、",
+				"   宣伝・自動配信はラベルで除く。",
+				"3. 今日の予定と、返信すべきスレッドを、オーナーが30秒で読める形にまとめる。",
+				"   各スレッドには「誰から」「何を聞かれているか」「Muse の推奨」を1行ずつ。",
+				"4. まとめた本文を send_digest でオーナーに送る。件名は `[Muse] 今日のダイジェスト`。",
+				"",
+				"予定がなく返信も要らない日は、その旨を短く送る。空のメールは送らない。",
+			].join("\n");
+
+		case "sweep":
+			return [
+				`夕方のフォローアップ（${today}, ${config.timezone}）。`,
+				"",
+				`1. 未返信スレッドを探す（24時間以上返信していないもの）。`,
+				`2. 返信が要ると判断したものには gmail__create_draft で下書きを作る。1回の実行で最大 ${config.limits.draftsPerSweep} 件。`,
+				"   本文は相手との過去のやり取りに合わせ、オーナーの文体を真似る。",
+				"3. 次のいずれかに当たるものは下書きを作らず、「要判断」として理由付きで列挙する:",
+				"   金額・契約・法的な話・初対面の相手・長いスレッド・感情的な内容。",
+				"4. 結果を send_digest で報告する。件名は `[Muse] フォローアップ`。",
+				"",
+				"下書きを作らなかった理由も必ず書く。それが次の学習材料になる。",
+			].join("\n");
+
+		case "briefing":
+			return [
+				`会議前のブリーフィング（${today}, ${config.timezone}）。`,
+				"",
+				"1. calendar__list_events で、これから30分以内に始まる予定を探す。",
+				"2. その予定の参加者と、参加者との直近のメールを gmail__search_threads で調べる。",
+				"3. 次を1画面にまとめる: 参加者 / 前回までの結論 / 未決の論点 / 今日決めるべきこと。",
+				"4. send_digest で送る。件名は `[Muse] まもなく: <予定名>`。",
+				"",
+				"30分以内に会議がなければ、何も送らずに終了する。",
+			].join("\n");
+
+		case "dreaming":
+			return [
+				`夜の振り返り（Dreaming, ${today}）。`,
+				"",
+				"今日の実行を振り返り、Memory を更新する。",
+				"",
+				"1. 今日のダイジェストとフォローアップで、オーナーが実際にどう行動したかを確認する。",
+				"   自分が作った下書きは gmail__get_draft で読み、オーナーが編集していれば差分を取る。",
+				"2. 差分から学べることを、具体的で短い1文にして remember で保存する。",
+				"   scope=owner: 文体・長さ・言い回し・優先する相手。",
+				"   scope=muse: 仕事の進め方（このラベルはこう扱う、この種の依頼は下書きしない、など）。",
+				"3. すでに Memory にある内容と重複するものは保存しない。矛盾する場合は新しい方で置き換える。",
+				"4. 何も学べない日は、何も保存しない。",
+				"",
+				"保存した内容は箇条書きで報告する（send_digest は使わない）。",
+			].join("\n");
+	}
+}
+
+/** The one-line label a dashboard shows for an input of this kind. */
+export function motionLabel(kind: string): string {
+	switch (kind) {
+		case "app.motion.digest":
+			return "朝のダイジェスト";
+		case "app.motion.sweep":
+			return "フォローアップ";
+		case "app.motion.briefing":
+			return "会議前ブリーフィング";
+		case "app.motion.dreaming":
+			return "Dreaming";
+		case "app.human.steer":
+			return "オーナーの指示";
+		case "app.human.approval":
+			return "承認";
+		case "app.followup":
+			return "予約された再開";
+		default:
+			return kind;
+	}
+}
