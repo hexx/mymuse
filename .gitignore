@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+.mymuse/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+mymuse.config.json
+.env
+.env.*
+!.env.example

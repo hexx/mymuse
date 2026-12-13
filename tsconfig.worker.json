@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "types": ["@cloudflare/workers-types"],
+    "jsx": "react-jsx"
+  },
+  "include": ["src/hosts/worker/**/*.ts", "src/core/**/*.ts", "src/routes.ts", "src/ui/**/*.ts"]
+}

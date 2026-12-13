@@ -1,0 +1,193 @@
+import type { Context } from "@earendil-works/chord/context";
+import type { JsonObject } from "@earendil-works/pi-durable";
+import type { McpCallResult, McpToolInfo, ToolSource } from "../src/core/mcp/contract.ts";
+
+export type FakeThread = {
+	id: string;
+	from: string;
+	subject: string;
+	snippet: string;
+	labels: string[];
+	ageHours: number;
+};
+
+export type FakeEvent = { id: string; summary: string; start: string; attendees: string[] };
+
+export type FakeCall = { tool: string; arguments: JsonObject };
+
+/**
+ * An in-memory stand-in for Google's Gmail and Calendar MCP servers: the same
+ * qualified names, the same argument shapes, the same content blocks. It is
+ * what makes the bridge, the exposure policy, and the approval gate testable
+ * without an account.
+ */
+export class FakeGoogle implements ToolSource {
+	readonly id = "fake-google";
+	readonly calls: FakeCall[] = [];
+	threads: FakeThread[] = [];
+	events: FakeEvent[] = [];
+	drafts = new Map<string, { to: string; subject: string; body: string }>();
+	sent: Array<{ to: string; subject: string; body?: string; draftId?: string }> = [];
+
+	constructor(fixtures: { threads?: FakeThread[]; events?: FakeEvent[] } = {}) {
+		this.threads = fixtures.threads ?? [];
+		this.events = fixtures.events ?? [];
+	}
+
+	async list(): Promise<McpToolInfo[]> {
+		return [
+			tool("gmail", "search_threads", true, {
+				type: "object",
+				properties: { query: { type: "string" }, pageSize: { type: "number" } },
+			}),
+			tool("gmail", "get_thread", true, {
+				type: "object",
+				properties: { threadId: { type: "string" } },
+				required: ["threadId"],
+			}),
+			tool("gmail", "get_draft", true, {
+				type: "object",
+				properties: { draftId: { type: "string" } },
+				required: ["draftId"],
+			}),
+			tool("gmail", "create_draft", false, {
+				type: "object",
+				properties: {
+					to: { type: "string" },
+					subject: { type: "string" },
+					body: { type: "string" },
+					replyToMessageId: { type: "string" },
+				},
+			}),
+			tool("gmail", "send_message", false, {
+				type: "object",
+				properties: {
+					to: { type: "string" },
+					subject: { type: "string" },
+					body: { type: "string" },
+					draftId: { type: "string" },
+				},
+			}),
+			tool("gmail", "reply", false, {
+				type: "object",
+				properties: { messageId: { type: "string" }, body: { type: "string" } },
+				required: ["messageId"],
+			}),
+			tool("calendar", "list_events", true, {
+				type: "object",
+				properties: { calendarId: { type: "string" }, startTime: { type: "string" } },
+			}),
+			tool("calendar", "delete_event", false, {
+				type: "object",
+				properties: { eventId: { type: "string" } },
+				required: ["eventId"],
+			}),
+			// Deliberately unclassified: the exposure policy must hide it from the model.
+			tool("gmail", "archive_thread", false, {
+				type: "object",
+				properties: { threadId: { type: "string" } },
+			}),
+		];
+	}
+
+	async call(name: string, args: JsonObject, _context: Context): Promise<McpCallResult> {
+		this.calls.push({ tool: name, arguments: args });
+		const text = (value: unknown): McpCallResult => ({
+			content: [{ type: "text", text: JSON.stringify(value) }],
+			isError: false,
+		});
+
+		switch (name) {
+			case "search_threads":
+				return text({ threads: this.threads });
+			case "get_thread":
+				return text({ thread: this.threads.find((thread) => thread.id === args.threadId) ?? null });
+			case "get_draft":
+				return text({ draft: this.drafts.get(String(args.draftId)) ?? null });
+			case "create_draft": {
+				const draftId = `draft-${this.drafts.size + 1}`;
+				this.drafts.set(draftId, {
+					to: String(args.to ?? ""),
+					subject: String(args.subject ?? ""),
+					body: String(args.body ?? ""),
+				});
+				return text({ draftId });
+			}
+			case "send_message": {
+				if (typeof args.draftId === "string") {
+					const draft = this.drafts.get(args.draftId);
+					this.sent.push({ to: draft?.to ?? "", subject: draft?.subject ?? "", draftId: args.draftId });
+					return text({ id: `msg-${this.sent.length}` });
+				}
+				this.sent.push({
+					to: String(args.to ?? ""),
+					subject: String(args.subject ?? ""),
+					body: String(args.body ?? ""),
+				});
+				return text({ id: `msg-${this.sent.length}` });
+			}
+			case "reply": {
+				this.sent.push({ to: String(args.messageId ?? ""), subject: "re", body: String(args.body ?? "") });
+				return text({ id: `msg-${this.sent.length}` });
+			}
+			case "list_events":
+				return text({ events: this.events });
+			case "delete_event":
+				this.events = this.events.filter((event) => event.id !== args.eventId);
+				return text({ deleted: true });
+			default:
+				return {
+					content: [{ type: "text", text: `unknown tool: ${name}` }],
+					isError: true,
+				};
+		}
+	}
+}
+
+function tool(
+	server: string,
+	name: string,
+	readOnly: boolean,
+	inputSchema: Record<string, unknown>,
+): McpToolInfo {
+	return {
+		server,
+		name,
+		description: `${server} ${name}`,
+		inputSchema: inputSchema as JsonObject,
+		readOnly,
+		destructive: false,
+	};
+}
+
+/** A fixture of one unanswered thread and one meeting later today. */
+export function defaultFixtures(now = Date.now()): { threads: FakeThread[]; events: FakeEvent[] } {
+	return {
+		threads: [
+			{
+				id: "thread-1",
+				from: "aiko@example.com",
+				subject: "見積もりの確認",
+				snippet: "先日の見積もり、今週中に回答いただけますか",
+				labels: ["INBOX"],
+				ageHours: 30,
+			},
+			{
+				id: "thread-2",
+				from: "news@example.com",
+				subject: "今週のセール",
+				snippet: "期間限定",
+				labels: ["CATEGORY_PROMOTIONS"],
+				ageHours: 50,
+			},
+		],
+		events: [
+			{
+				id: "event-1",
+				summary: "Aiko との定例",
+				start: new Date(now + 15 * 60 * 1000).toISOString(),
+				attendees: ["aiko@example.com"],
+			},
+		],
+	};
+}

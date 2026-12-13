@@ -1,0 +1,180 @@
+/**
+ * The dashboard, as one string so both hosts can serve it without a bundler or
+ * an asset binding. It talks to `/api/*` and stores the Owner's bearer token in
+ * `localStorage`; nothing else leaves the page.
+ */
+export const DASHBOARD_HTML = String.raw`<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Muse</title>
+<style>
+  :root { color-scheme: dark; --bg:#111214; --panel:#191b1f; --line:#2a2d33; --ink:#e8e6e3; --dim:#8b8f98; --accent:#c9a227; --bad:#e2645a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:14px 20px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2; }
+  h1 { font-size:15px; margin:0; letter-spacing:.14em; text-transform:uppercase; }
+  .pill { border:1px solid var(--line); border-radius:999px; padding:2px 10px; color:var(--dim); font-size:12px; }
+  .pill.bad { color:var(--bad); border-color:var(--bad); }
+  .grow { flex:1; }
+  main { display:grid; grid-template-columns: 1fr 340px; gap:20px; padding:20px; max-width:1180px; margin:0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  h2 { font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); margin:0 0 10px; }
+  #feed { display:flex; flex-direction:column; gap:10px; max-height:62vh; overflow:auto; }
+  .line { border-left:2px solid var(--line); padding-left:10px; }
+  .line.owner { border-color:var(--accent); }
+  .line.muse { border-color:#5b8def; }
+  .line.tool { border-color:#3f7f5f; color:var(--dim); font-family:ui-monospace, monospace; font-size:12px; white-space:pre-wrap; }
+  .line.system { border-color:#6b5b95; color:var(--dim); }
+  .meta { color:var(--dim); font-size:11px; }
+  button { background:#22252b; color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:6px 11px; cursor:pointer; font-size:13px; }
+  button:hover { border-color:#3a3e46; }
+  button.ok { border-color:#3f7f5f; color:#9fe0bb; }
+  button.no { border-color:#7f3f3f; color:#f0a8a3; }
+  textarea, input { width:100%; background:#141619; color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:8px; font:inherit; }
+  .row { display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; }
+  .pending { border:1px dashed #5a4b1a; border-radius:8px; padding:10px; margin-bottom:10px; }
+  code { font-family:ui-monospace, monospace; font-size:12px; color:#cfd3da; word-break:break-all; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Muse</h1>
+  <span id="halted" class="pill">—</span>
+  <span id="busy" class="pill">—</span>
+  <span id="usage" class="pill">—</span>
+  <span class="grow"></span>
+  <button id="halt">停止</button>
+  <button id="resume">再開</button>
+</header>
+<main>
+  <section>
+    <h2>会話</h2>
+    <div id="feed"></div>
+    <div class="row" style="margin-top:14px">
+      <textarea id="say" rows="2" placeholder="Muse への指示（例: この下書きを送って）"></textarea>
+    </div>
+    <div class="row">
+      <button data-motion="digest">ダイジェスト</button>
+      <button data-motion="sweep">フォローアップ</button>
+      <button data-motion="briefing">ブリーフィング</button>
+      <button data-motion="dreaming">Dreaming</button>
+      <button id="send" class="ok">送信</button>
+    </div>
+  </section>
+  <aside>
+    <section>
+      <h2>承認待ち</h2>
+      <div id="pending"><span class="meta">なし</span></div>
+    </section>
+    <section style="margin-top:20px">
+      <h2>トークン</h2>
+      <input id="token" placeholder="MYMUSE_TOKEN（任意）" />
+      <div class="meta" style="margin-top:6px">設定した場合、全 API に Bearer で送られます。</div>
+    </section>
+  </aside>
+</main>
+<script>
+(function () {
+  const tokenInput = document.getElementById("token");
+  tokenInput.value = localStorage.getItem("mymuse.token") || "";
+  tokenInput.addEventListener("change", function () {
+    localStorage.setItem("mymuse.token", tokenInput.value.trim());
+  });
+
+  function headers(extra) {
+    const h = Object.assign({}, extra || {});
+    const token = localStorage.getItem("mymuse.token");
+    if (token) h["authorization"] = "Bearer " + token;
+    return h;
+  }
+  async function post(path, body) {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: headers({ "content-type": "application/json" }),
+      body: JSON.stringify(body || {})
+    });
+    if (!response.ok) throw new Error(path + " -> " + response.status);
+    return response;
+  }
+  function esc(text) {
+    return String(text).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; });
+  }
+  function when(at) {
+    if (!at) return "";
+    return new Date(at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+  }
+  function fail(error) {
+    document.getElementById("busy").textContent = "失敗: " + error.message;
+  }
+
+  async function refresh() {
+    try {
+      const status = await (await fetch("/api/status", { headers: headers() })).json();
+      const halted = document.getElementById("halted");
+      halted.textContent = status.halted ? "停止中" : "稼働";
+      halted.className = "pill" + (status.halted ? " bad" : "");
+      document.getElementById("busy").textContent = status.busy ? "実行中" : "待機";
+      const usage = status.usage || {};
+      document.getElementById("usage").textContent = (usage.totalTokens || 0).toLocaleString() + " tokens";
+
+      const pending = await (await fetch("/api/pending", { headers: headers() })).json();
+      const box = document.getElementById("pending");
+      if (!pending.pending || pending.pending.length === 0) {
+        box.innerHTML = '<span class="meta">なし</span>';
+      } else {
+        box.innerHTML = pending.pending.map(function (item) {
+          return '<div class="pending"><div><strong>' + esc(item.tool) + "</strong></div>" +
+            '<div><code>' + esc(JSON.stringify(item.arguments)) + "</code></div>" +
+            '<div class="row"><button class="ok" data-approve="' + esc(item.taskId) + '">承認</button>' +
+            '<button class="no" data-deny="' + esc(item.taskId) + '">拒否</button></div></div>';
+        }).join("");
+      }
+
+      const transcript = await (await fetch("/api/transcript", { headers: headers() })).json();
+      document.getElementById("feed").innerHTML = (transcript.lines || []).map(function (line) {
+        return '<div class="line ' + esc(line.role) + '"><div class="meta">' + esc(line.kind) + " " + when(line.at) + "</div>" + esc(line.text) + "</div>";
+      }).join("");
+    } catch (error) {
+      document.getElementById("busy").textContent = "接続できません";
+    }
+  }
+
+  document.addEventListener("click", function (event) {
+    const target = event.target;
+    if (target.dataset.approve) {
+      post("/api/approve", { taskId: target.dataset.approve, allow: true }).then(refresh).catch(fail);
+    }
+    if (target.dataset.deny) {
+      post("/api/approve", { taskId: target.dataset.deny, allow: false }).then(refresh).catch(fail);
+    }
+    if (target.dataset.motion) {
+      post("/api/motion", { motion: target.dataset.motion }).then(refresh).catch(fail);
+    }
+  });
+
+  document.getElementById("send").addEventListener("click", function () {
+    const text = document.getElementById("say").value.trim();
+    if (!text) return;
+    post("/api/say", { text: text, steer: true })
+      .then(function () {
+        document.getElementById("say").value = "";
+        refresh();
+      })
+      .catch(fail);
+  });
+  document.getElementById("halt").addEventListener("click", function () {
+    post("/api/halt", { reason: "ダッシュボードから停止" }).then(refresh).catch(fail);
+  });
+  document.getElementById("resume").addEventListener("click", function () {
+    post("/api/resume", {}).then(refresh).catch(fail);
+  });
+
+  refresh();
+  setInterval(refresh, 4000);
+})();
+</script>
+</body>
+</html>`;
