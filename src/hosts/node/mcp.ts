@@ -6,6 +6,13 @@ import type { McpCallResult, McpContent, McpToolInfo, ToolSource } from "../../c
 import type { GoogleAuth } from "./auth/google.ts";
 
 /**
+ * The only origins allowed to receive a Google access token. The URLs come from
+ * an editable config file, so an allowlist is what stops a typo (or a hostile
+ * edit) from shipping the token to another host.
+ */
+const ALLOWED_HOSTS = new Set(["gmailmcp.googleapis.com", "calendarmcp.googleapis.com"]);
+
+/**
  * One Google Workspace MCP server, over Streamable HTTP. Google's servers
  * authenticate with a bearer token on every request, so the transport gets a
  * fetch that asks the token store each time rather than freezing one token in
@@ -25,6 +32,12 @@ export class NodeToolSource implements ToolSource {
 		url: string;
 		auth?: GoogleAuth;
 	}): Promise<NodeToolSource> {
+		const { host } = new URL(options.url);
+		if (!ALLOWED_HOSTS.has(host)) {
+			throw new Error(
+				`${host} には接続しません。MCP の URL は Google のサーバー（${[...ALLOWED_HOSTS].join(", ")}）だけを許可しています。`,
+			);
+		}
 		const client = new Client({ name: "mymuse", version: "0.1.0" }, { capabilities: {} });
 		const auth = options.auth;
 		const transport = new StreamableHTTPClientTransport(new URL(options.url), {
@@ -32,13 +45,11 @@ export class NodeToolSource implements ToolSource {
 				? {
 						fetch: async (url: string | URL, init?: RequestInit) => {
 							const token = await auth.accessToken();
-							return fetch(url, {
-								...init,
-								headers: {
-									...(init?.headers ?? {}),
-									authorization: `Bearer ${token}`,
-								},
-							});
+							// `HeadersInit` may be a Headers instance or tuples; spreading
+							// an object would silently drop those entries.
+							const headers = new Headers(init?.headers);
+							headers.set("authorization", `Bearer ${token}`);
+							return fetch(url, { ...init, headers });
 						},
 					}
 				: {}),

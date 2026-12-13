@@ -7,8 +7,7 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
-import { todayIn, type MuseConfig } from "../config.ts";
-import { BudgetDoc } from "../documents.ts";
+import type { MuseConfig } from "../config.ts";
 import type { McpContent, McpToolInfo, ToolSource } from "./contract.ts";
 import { exposureFor, isRegistrableTool } from "./exposure.ts";
 
@@ -33,23 +32,6 @@ function toOutput(content: McpContent[]): Output {
 	return output;
 }
 
-/**
- * Admits one call against the day's budget in the call's own commit. The policy
- * hook reads the same document before the call runs, so a call that would go
- * over is blocked before this increments it.
- */
-async function spendOne(config: MuseConfig, api: ToolExecutionApi, context: Context): Promise<void> {
-	await api.commit(async (tx) => {
-		const budget = await tx.doc(BudgetDoc, api.conversationId);
-		const day = todayIn(config.timezone, api.now());
-		if (budget.day !== day) {
-			budget.day = day;
-			budget.calls = 0;
-		}
-		budget.calls += 1;
-	}, context);
-}
-
 function toRegistration(tool: McpToolInfo, source: ToolSource, config: MuseConfig): ToolRegistration | undefined {
 	const exposure = exposureFor(tool);
 	if (!isRegistrableTool(exposure)) return undefined;
@@ -62,8 +44,7 @@ function toRegistration(tool: McpToolInfo, source: ToolSource, config: MuseConfi
 		callers: exposure.offeredToModel ? (["model", "tools"] as const) : (["tools"] as const),
 		...(exposure.deferred ? { deferred: true as const } : {}),
 		outputLimits: { maxBytes: 48_000, retain: "head" as const },
-		execute: async (args: JsonObject, api: ToolExecutionApi, context: Context) => {
-			await spendOne(config, api, context);
+		execute: async (args: JsonObject, _api: ToolExecutionApi, context: Context) => {
 			const result = await source.call(tool.name, args, context);
 			return {
 				output: toOutput(result.content),

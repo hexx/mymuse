@@ -167,7 +167,8 @@ export class MuseRuntime {
 		);
 		if (parked.length === 0) return [];
 		const root = await this.root();
-		const page = await root.entries({ order: "ascending" }, 400, undefined, this.#context);
+		// Newest first: a parked call is live work, so its assistant entry is recent.
+		const page = await root.entries({ order: "descending" }, 400, undefined, this.#context);
 		const entries = new Map(page.items.map((item) => [String(item.id), item]));
 		const pending: PendingApproval[] = [];
 		for (const task of parked) {
@@ -235,16 +236,16 @@ export class MuseRuntime {
 		};
 	}
 
-	/** The active transcript, oldest first. */
+	/** The newest `limit` entries of the active transcript, oldest first. */
 	async transcript(limit = 100) {
 		const root = await this.root();
 		const page = await root.entries(
-			{ order: "ascending" },
+			{ order: "descending" },
 			limit,
 			undefined,
 			this.#context,
 		);
-		return page.items;
+		return [...page.items].reverse();
 	}
 
 	async usage() {

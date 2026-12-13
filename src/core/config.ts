@@ -70,19 +70,24 @@ export function todayIn(timezone: string, now: number = Date.now()): string {
 	}).format(new Date(now));
 }
 
-/** The wall-clock time `hhmm` today in `timezone`, as epoch milliseconds. */
+/** The next wall-clock time `hhmm` in `timezone`, as epoch milliseconds. */
 export function nextOccurrence(timezone: string, hhmm: string, now: number = Date.now()): number {
 	const [hour, minute] = hhmm.split(":").map(Number);
-	const parts = partsIn(timezone, now);
-	const target = zonedEpoch(
+	const today = partsIn(timezone, now);
+	const target = zonedEpoch(timezone, today.year, today.month, today.day, hour ?? 7, minute ?? 0);
+	if (target > now) return target;
+
+	// Tomorrow's calendar date, resolved through the zone again: adding 24 hours
+	// would drift by an hour across a DST change.
+	const tomorrow = new Date(Date.UTC(today.year, today.month - 1, today.day + 1));
+	return zonedEpoch(
 		timezone,
-		parts.year,
-		parts.month,
-		parts.day,
+		tomorrow.getUTCFullYear(),
+		tomorrow.getUTCMonth() + 1,
+		tomorrow.getUTCDate(),
 		hour ?? 7,
 		minute ?? 0,
 	);
-	return target > now ? target : target + 24 * 60 * 60 * 1000;
 }
 
 function partsIn(timezone: string, now: number) {

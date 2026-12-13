@@ -10,6 +10,32 @@ export const MOTION_INPUT: Record<Motion, InputKind> = {
 	dreaming: "app.motion.dreaming",
 };
 
+/**
+ * The Gmail query and the words that make a thread count toward the Goal. Both
+ * come from the config so changing `unanswered` changes what the model is told.
+ */
+function unansweredQuery(config: MuseConfig): string {
+	const days = Math.max(2, Math.ceil(config.unanswered.ageHours / 24) + 1);
+	const parts = ["in:inbox", "-from:me", `newer_than:${days}d`];
+	for (const label of config.unanswered.excludeLabels) parts.push(`-label:${label}`);
+	for (const sender of config.unanswered.ignoreSenders) parts.push(`-from:${sender}`);
+	return parts.join(" ");
+}
+
+function unansweredRule(config: MuseConfig): string {
+	return [
+		`未返信スレッド = 受信トレイにあって、最新メッセージが相手からのもので、${config.unanswered.ageHours}時間以上返信がないスレッド。`,
+		config.unanswered.excludeLabels.length > 0
+			? `ラベル ${config.unanswered.excludeLabels.join(", ")} は数えない。`
+			: "",
+		config.unanswered.ignoreSenders.length > 0
+			? `送信者 ${config.unanswered.ignoreSenders.join(", ")} は数えない。`
+			: "",
+	]
+		.filter(Boolean)
+		.join("\n");
+}
+
 function isoIn(config: MuseConfig, at: number): string {
 	return new Intl.DateTimeFormat("sv-SE", {
 		timeZone: config.timezone,
@@ -31,8 +57,8 @@ export function motionPrompt(motion: Motion, config: MuseConfig, now: number = D
 				`朝のダイジェスト（${today}, ${config.timezone}）。`,
 				"",
 				"1. calendar__list_events で今日の予定を取る（calendarId は primary）。",
-				"2. gmail__search_threads で未返信スレッドを探す。query は `in:inbox -from:me newer_than:2d` から始め、",
-				"   宣伝・自動配信はラベルで除く。",
+				`2. gmail__search_threads で未返信スレッドを探す。query は \`${unansweredQuery(config)}\`。`,
+				unansweredRule(config),
 				"3. 今日の予定と、返信すべきスレッドを、オーナーが30秒で読める形にまとめる。",
 				"   各スレッドには「誰から」「何を聞かれているか」「Muse の推奨」を1行ずつ。",
 				"4. まとめた本文を send_digest でオーナーに送る。件名は `[Muse] 今日のダイジェスト`。",
@@ -44,7 +70,8 @@ export function motionPrompt(motion: Motion, config: MuseConfig, now: number = D
 			return [
 				`夕方のフォローアップ（${today}, ${config.timezone}）。`,
 				"",
-				`1. 未返信スレッドを探す（24時間以上返信していないもの）。`,
+				`1. 未返信スレッドを探す。query は \`${unansweredQuery(config)}\`。`,
+				unansweredRule(config),
 				`2. 返信が要ると判断したものには gmail__create_draft で下書きを作る。1回の実行で最大 ${config.limits.draftsPerSweep} 件。`,
 				"   本文は相手との過去のやり取りに合わせ、オーナーの文体を真似る。",
 				"3. 次のいずれかに当たるものは下書きを作らず、「要判断」として理由付きで列挙する:",
@@ -77,7 +104,8 @@ export function motionPrompt(motion: Motion, config: MuseConfig, now: number = D
 				"2. 差分から学べることを、具体的で短い1文にして remember で保存する。",
 				"   scope=owner: 文体・長さ・言い回し・優先する相手。",
 				"   scope=muse: 仕事の進め方（このラベルはこう扱う、この種の依頼は下書きしない、など）。",
-				"3. すでに Memory にある内容と重複するものは保存しない。矛盾する場合は新しい方で置き換える。",
+				"3. すでに Memory にある内容と重複するものは保存しない。",
+				"   矛盾する内容を見つけたら保存せず、どちらが正しいかオーナーに報告する（Muse が勝手に上書きしない）。",
 				"4. 何も学べない日は、何も保存しない。",
 				"",
 				"保存した内容は箇条書きで報告する（send_digest は使わない）。",

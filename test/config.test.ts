@@ -42,6 +42,22 @@ describe("config", () => {
 		expect(next - now).toBe(2 * 60 * 60 * 1000);
 	});
 
+	it("keeps the local wall clock across a DST change", () => {
+		// 2027-03-14 07:00 New York is the day after the US spring-forward.
+		const now = Date.UTC(2027, 2, 13, 12, 0); // 07:00 EST on the 13th
+		const next = nextOccurrence("America/New_York", "07:00", now);
+		const local = new Intl.DateTimeFormat("en-CA", {
+			timeZone: "America/New_York",
+			hour: "2-digit",
+			minute: "2-digit",
+			hour12: false,
+		}).format(new Date(next));
+
+		expect(local).toBe("07:00");
+		// A flat +24h would land at 08:00 local, so the gap must be 23 hours.
+		expect(next - now).toBe(23 * 60 * 60 * 1000);
+	});
+
 	it("rolls to tomorrow when today's time has passed", () => {
 		const now = Date.UTC(2026, 11, 12, 23, 30); // Tokyo: 08:30 on the 13th
 		const next = nextOccurrence("Asia/Tokyo", "07:00", now);

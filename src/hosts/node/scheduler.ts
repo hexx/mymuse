@@ -39,6 +39,9 @@ export class MotionScheduler {
 		if (this.#stopped) return;
 		const at = nextOccurrence(this.#timezone, schedule.at);
 		const timer = setTimeout(() => {
+			// Drop the fired handle before re-arming, or a long-lived process
+			// keeps every historical timer alive.
+			this.#timers = this.#timers.filter((handle) => handle !== timer);
 			void this.#runtime
 				.run(schedule.motion)
 				.catch((error) => console.error(`[muse] ${schedule.motion} failed:`, error))

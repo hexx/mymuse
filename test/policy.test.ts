@@ -32,11 +32,13 @@ describe("tool exposure", () => {
 		expect(exposureFor(tool("calendar", "delete_event", false)).offeredToModel).toBe(false);
 	});
 
-	it("keeps a tool nobody classified reachable but deferred and unoffered", () => {
+	it("keeps a tool nobody classified reachable, deferred, unoffered, and gated", () => {
 		const exposure = exposureFor(tool("gmail", "brand_new_tool", false));
 		expect(exposure.offeredToModel).toBe(false);
 		expect(exposure.deferred).toBe(true);
 		expect(exposure.replay).toBe("unsafe");
+		// Hiding it from the model must not leave a code path that skips the gate.
+		expect(exposure.requiresApproval).toBe(true);
 	});
 
 	it("marks reads replay-safe and writes replay-unsafe", () => {

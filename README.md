@@ -102,7 +102,7 @@ self-report alone — the drafts in Gmail are the evidence.
 ## Verification
 
 ```bash
-npm test          # 26 tests, including a real process crash
+npm test          # 31 tests, including a real process crash
 npm run typecheck
 npm run worker:check   # wrangler deploy --dry-run
 ```

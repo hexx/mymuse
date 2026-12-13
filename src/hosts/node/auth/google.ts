@@ -56,8 +56,13 @@ export class GoogleAuth {
 		try {
 			this.#tokens = JSON.parse(await readFile(this.#path, "utf8")) as GoogleTokens;
 			return this.#tokens;
-		} catch {
-			return undefined;
+		} catch (error) {
+			// Only "no file yet" means "never signed in". A broken or unreadable
+			// file is a real failure and must not look like a fresh install.
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+			throw new Error(
+				`Google のトークンファイルを読めませんでした: ${this.#path}（${String(error)}）`,
+			);
 		}
 	}
 
@@ -137,37 +142,54 @@ export async function login(options: {
 	const port = options.port ?? 8765;
 	const redirectUri = `http://127.0.0.1:${port}/callback`;
 	const state = crypto.randomUUID();
-	const url = authorizeUrl(options.credentials, redirectUri, state);
-	options.onUrl(url);
+	options.onUrl(authorizeUrl(options.credentials, redirectUri, state));
 
 	const code = await new Promise<string>((resolve, reject) => {
+		let settled = false;
+		const finish = (act: () => void) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			server.close();
+			act();
+		};
 		const server = createServer((request, response) => {
 			const target = new URL(request.url ?? "/", redirectUri);
 			if (target.pathname !== "/callback") {
 				response.writeHead(404).end();
 				return;
 			}
+			const deny = (status: number, message: string, error: Error) => {
+				response.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
+				response.end(message);
+				finish(() => reject(error));
+			};
 			if (target.searchParams.get("state") !== state) {
-				response.writeHead(400).end("state mismatch");
+				deny(400, "state が一致しません。", new Error("OAuth state mismatch"));
 				return;
 			}
 			const error = target.searchParams.get("error");
 			if (error) {
-				response.writeHead(400).end(`Google が認可を拒否しました: ${error}`);
-				server.close();
-				reject(new Error(`authorization denied: ${error}`));
+				deny(400, `Google が認可を拒否しました: ${error}`, new Error(`authorization denied: ${error}`));
 				return;
 			}
 			const value = target.searchParams.get("code");
-			response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-			response.end("Muse の認可が完了しました。このタブは閉じてかまいません。");
-			server.close();
 			if (!value) {
-				reject(new Error("no authorization code"));
+				deny(400, "認可コードがありません。", new Error("no authorization code"));
 				return;
 			}
-			resolve(value);
+			response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+			response.end("Muse の認可が完了しました。このタブは閉じてかまいません。");
+			finish(() => resolve(value));
 		});
+
+		// A busy port, or a user who never finishes in the browser, must end the
+		// command with an error instead of hanging or crashing on an unhandled event.
+		const timer = setTimeout(() => {
+			finish(() => reject(new Error("認可がタイムアウトしました（5分）。もう一度 `mymuse auth` を実行してください。")));
+		}, 5 * 60 * 1000);
+		timer.unref?.();
+		server.once("error", (error) => finish(() => reject(error)));
 		server.listen(port, "127.0.0.1");
 	});
 

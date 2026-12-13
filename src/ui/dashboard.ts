@@ -78,20 +78,26 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
 </main>
 <script>
 (function () {
-  var tokenInput = document.getElementById("token");
+  const tokenInput = document.getElementById("token");
   tokenInput.value = localStorage.getItem("mymuse.token") || "";
   tokenInput.addEventListener("change", function () {
     localStorage.setItem("mymuse.token", tokenInput.value.trim());
   });
 
   function headers(extra) {
-    var h = Object.assign({}, extra || {});
-    var token = localStorage.getItem("mymuse.token");
+    const h = Object.assign({}, extra || {});
+    const token = localStorage.getItem("mymuse.token");
     if (token) h["authorization"] = "Bearer " + token;
     return h;
   }
-  function post(path, body) {
-    return fetch(path, { method: "POST", headers: headers({ "content-type": "application/json" }), body: JSON.stringify(body || {}) });
+  async function post(path, body) {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: headers({ "content-type": "application/json" }),
+      body: JSON.stringify(body || {})
+    });
+    if (!response.ok) throw new Error(path + " -> " + response.status);
+    return response;
   }
   function esc(text) {
     return String(text).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; });
@@ -100,19 +106,22 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
     if (!at) return "";
     return new Date(at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
   }
+  function fail(error) {
+    document.getElementById("busy").textContent = "失敗: " + error.message;
+  }
 
   async function refresh() {
     try {
-      var status = await (await fetch("/api/status", { headers: headers() })).json();
-      var halted = document.getElementById("halted");
+      const status = await (await fetch("/api/status", { headers: headers() })).json();
+      const halted = document.getElementById("halted");
       halted.textContent = status.halted ? "停止中" : "稼働";
       halted.className = "pill" + (status.halted ? " bad" : "");
       document.getElementById("busy").textContent = status.busy ? "実行中" : "待機";
-      var usage = status.usage || {};
+      const usage = status.usage || {};
       document.getElementById("usage").textContent = (usage.totalTokens || 0).toLocaleString() + " tokens";
 
-      var pending = await (await fetch("/api/pending", { headers: headers() })).json();
-      var box = document.getElementById("pending");
+      const pending = await (await fetch("/api/pending", { headers: headers() })).json();
+      const box = document.getElementById("pending");
       if (!pending.pending || pending.pending.length === 0) {
         box.innerHTML = '<span class="meta">なし</span>';
       } else {
@@ -124,7 +133,7 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
         }).join("");
       }
 
-      var transcript = await (await fetch("/api/transcript", { headers: headers() })).json();
+      const transcript = await (await fetch("/api/transcript", { headers: headers() })).json();
       document.getElementById("feed").innerHTML = (transcript.lines || []).map(function (line) {
         return '<div class="line ' + esc(line.role) + '"><div class="meta">' + esc(line.kind) + " " + when(line.at) + "</div>" + esc(line.text) + "</div>";
       }).join("");
@@ -134,23 +143,34 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
   }
 
   document.addEventListener("click", function (event) {
-    var target = event.target;
-    if (target.dataset.approve) { post("/api/approve", { taskId: target.dataset.approve, allow: true }).then(refresh); }
-    if (target.dataset.deny) { post("/api/approve", { taskId: target.dataset.deny, allow: false }).then(refresh); }
-    if (target.dataset.motion) { post("/api/motion", { motion: target.dataset.motion }).then(refresh); }
+    const target = event.target;
+    if (target.dataset.approve) {
+      post("/api/approve", { taskId: target.dataset.approve, allow: true }).then(refresh).catch(fail);
+    }
+    if (target.dataset.deny) {
+      post("/api/approve", { taskId: target.dataset.deny, allow: false }).then(refresh).catch(fail);
+    }
+    if (target.dataset.motion) {
+      post("/api/motion", { motion: target.dataset.motion }).then(refresh).catch(fail);
+    }
   });
+
   document.getElementById("send").addEventListener("click", function () {
-    var text = document.getElementById("say").value.trim();
+    const text = document.getElementById("say").value.trim();
     if (!text) return;
-    post("/api/say", { text: text, steer: true }).then(function () {
-      document.getElementById("say").value = "";
-      refresh();
-    });
+    post("/api/say", { text: text, steer: true })
+      .then(function () {
+        document.getElementById("say").value = "";
+        refresh();
+      })
+      .catch(fail);
   });
   document.getElementById("halt").addEventListener("click", function () {
-    post("/api/halt", { reason: "ダッシュボードから停止" }).then(refresh);
+    post("/api/halt", { reason: "ダッシュボードから停止" }).then(refresh).catch(fail);
   });
-  document.getElementById("resume").addEventListener("click", function () { post("/api/resume", {}).then(refresh); });
+  document.getElementById("resume").addEventListener("click", function () {
+    post("/api/resume", {}).then(refresh).catch(fail);
+  });
 
   refresh();
   setInterval(refresh, 4000);

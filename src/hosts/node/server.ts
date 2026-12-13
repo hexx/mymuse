@@ -1,13 +1,20 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { MuseRuntime } from "../../core/runtime.ts";
-import { handleRequest, type RouteOptions } from "../../routes.ts";
+import { authorized, handleRequest, type RouteOptions } from "../../routes.ts";
 
 export type ServerOptions = RouteOptions & {
 	readonly port: number;
 	readonly host: string;
 };
 
-async function toRequest(message: IncomingMessage, host: string): Promise<Request> {
+/** More than any request Muse makes; a larger body is refused before it is read. */
+const MAX_BODY_BYTES = 256 * 1024;
+
+function isLoopback(host: string): boolean {
+	return host === "127.0.0.1" || host === "localhost" || host === "::1";
+}
+
+async function toRequest(message: IncomingMessage, host: string): Promise<Request | undefined> {
 	const url = new URL(message.url ?? "/", `http://${message.headers.host ?? host}`);
 	const headers = new Headers();
 	for (const [key, value] of Object.entries(message.headers)) {
@@ -17,8 +24,15 @@ async function toRequest(message: IncomingMessage, host: string): Promise<Reques
 	if (message.method === "GET" || message.method === "HEAD") {
 		return new Request(url, { method: message.method, headers });
 	}
+	const declared = Number(message.headers["content-length"] ?? 0);
+	if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return undefined;
 	const chunks: Buffer[] = [];
-	for await (const chunk of message) chunks.push(chunk as Buffer);
+	let size = 0;
+	for await (const chunk of message) {
+		size += (chunk as Buffer).length;
+		if (size > MAX_BODY_BYTES) return undefined;
+		chunks.push(chunk as Buffer);
+	}
 	return new Request(url, {
 		method: message.method,
 		headers,
@@ -43,11 +57,33 @@ export async function startServer(
 	runtime: MuseRuntime,
 	options: ServerOptions,
 ): Promise<{ url: string; port: number; close: () => Promise<void> }> {
+	if (!options.token && !isLoopback(options.host)) {
+		throw new Error("loopback 以外に公開する場合は MYMUSE_TOKEN を設定してください。");
+	}
+	const routeOptions: RouteOptions = {
+		...(options.token ? { token: options.token } : {}),
+		// Anonymous access is a local convenience only: a publicly bound server
+		// without a token refuses every API call.
+		allowAnonymous: !options.token && isLoopback(options.host),
+	};
+
 	const server = createServer((message, response) => {
 		void (async () => {
 			try {
+				// Refuse before reading the body, so an unauthenticated caller cannot
+				// make the process buffer anything.
+				if (!authorized(message.headers.authorization, routeOptions)) {
+					response.writeHead(401, { "content-type": "application/json" });
+					response.end(JSON.stringify({ error: "unauthorized" }));
+					return;
+				}
 				const request = await toRequest(message, options.host);
-				await write(response, await handleRequest(request, runtime, options));
+				if (!request) {
+					response.writeHead(413, { "content-type": "application/json" });
+					response.end(JSON.stringify({ error: "request body too large" }));
+					return;
+				}
+				await write(response, await handleRequest(request, runtime, routeOptions));
 			} catch (error) {
 				response.writeHead(500, { "content-type": "application/json" });
 				response.end(JSON.stringify({ error: String(error) }));

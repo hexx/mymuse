@@ -76,7 +76,9 @@ export function exposureFor(tool: McpToolInfo): Exposure {
 	return {
 		qualifiedName,
 		offeredToModel: MODEL_TOOLS.has(qualifiedName),
-		requiresApproval: APPROVAL_TOOLS.has(qualifiedName),
+		// A tool nobody classified is assumed dangerous: hiding it from the model
+		// must not leave a code path that reaches it without an Approval.
+		requiresApproval: APPROVAL_TOOLS.has(qualifiedName) || !known,
 		// A tool we have never seen is reachable from code but hidden from the model,
 		// until someone classifies it.
 		deferred: !known,

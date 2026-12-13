@@ -88,6 +88,24 @@ describe("the Owner's HTTP surface", () => {
 		expect(google.calls).toHaveLength(0);
 	});
 
+	it("refuses to bind publicly without a token", async () => {
+		const scripted = scriptedModel([{ text: "ok" }]);
+		const runtime = await MuseRuntime.open({
+			config: resolveConfig({
+				owner: { name: "Hexx", email: OWNER },
+				model: { provider: "scripted", id: "scripted-turn" },
+			}),
+			models: scripted.models,
+			storage: new MemoryStorage(),
+			sources: [new FakeGoogle(defaultFixtures())],
+			context: BACKGROUND_CONTEXT,
+		});
+		await expect(
+			startServer(runtime, { host: "0.0.0.0", port: 0 }),
+		).rejects.toThrow(/MYMUSE_TOKEN/);
+		await runtime.close();
+	});
+
 	it("rejects API calls without the bearer token when one is configured", async () => {
 		const { base } = await boot([{ text: "ok" }], "s3cret");
 		expect((await fetch(`${base}/api/status`)).status).toBe(401);

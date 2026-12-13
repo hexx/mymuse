@@ -39,15 +39,22 @@ export async function openNodeRuntime(config: MuseConfig): Promise<OpenedRuntime
 	const sources: NodeToolSource[] = [];
 	try {
 		google = new GoogleAuth(credentialsFromEnv(), TOKENS_PATH);
-		const tokens = await google.load();
-		if (tokens) {
-			sources.push(
-				await NodeToolSource.connect({ server: "gmail", url: config.mcp.gmail, auth: google }),
-				await NodeToolSource.connect({ server: "calendar", url: config.mcp.calendar, auth: google }),
-			);
-		}
 	} catch (error) {
-		console.warn(`[muse] Google MCP に接続できませんでした: ${String(error)}`);
+		console.warn(`[muse] Google の認証情報がありません: ${String(error)}`);
+	}
+	if (google && (await google.load())) {
+		// Connect each server on its own: one failing must not throw away the
+		// other, and a connection that succeeded must still be closed later.
+		for (const [server, url] of [
+			["gmail", config.mcp.gmail],
+			["calendar", config.mcp.calendar],
+		] as const) {
+			try {
+				sources.push(await NodeToolSource.connect({ server, url, auth: google }));
+			} catch (error) {
+				console.warn(`[muse] ${server} MCP に接続できませんでした: ${String(error)}`);
+			}
+		}
 	}
 
 	const storage = await openNodeSqliteStorage(STORAGE_PATH);

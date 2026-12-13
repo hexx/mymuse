@@ -3,6 +3,7 @@ import {
 	type Extension,
 	type Registry,
 } from "@earendil-works/pi-durable";
+import { budgeted } from "./budget.ts";
 import type { MuseConfig } from "./config.ts";
 import { memoryExtension } from "./extensions/memory.ts";
 import { museToolsExtension } from "./extensions/muse-tools.ts";
@@ -10,6 +11,12 @@ import { personaExtension } from "./extensions/persona.ts";
 import { policyExtension } from "./extensions/policy.ts";
 import { createMcpExtension } from "./mcp/bridge.ts";
 import type { ToolSource } from "./mcp/contract.ts";
+
+/** Charge every tool of an extension to the day's budget, Muse's own tools included. */
+function chargeTools(extension: Extension, config: MuseConfig): Extension {
+	if (!extension.tools?.length) return extension;
+	return { ...extension, tools: extension.tools.map((tool) => budgeted(tool, config)) };
+}
 
 /**
  * Everything Muse is, as pi extensions: who it is, what it remembers, what it
@@ -22,11 +29,14 @@ export async function createMuseRegistry(
 	extra: readonly Extension[] = [],
 ): Promise<Registry> {
 	const registry = createRegistry();
-	registry.install(personaExtension(config));
-	registry.install(memoryExtension());
-	registry.install(policyExtension(config));
-	registry.install(museToolsExtension(config));
-	registry.install(await createMcpExtension(sources, config));
-	for (const extension of extra) registry.install(extension);
+	const extensions = [
+		personaExtension(config),
+		memoryExtension(),
+		policyExtension(config),
+		museToolsExtension(config),
+		await createMcpExtension(sources, config),
+		...extra,
+	];
+	for (const extension of extensions) registry.install(chargeTools(extension, config));
 	return registry;
 }
