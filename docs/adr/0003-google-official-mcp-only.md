@@ -7,5 +7,6 @@ Google's Workspace AI Tools Addendum (2026-11-24) requires that a tool driven by
 ## Consequences
 
 - Authentication is a pre-registered OAuth client with `Use this client for an AI-powered agent` set. Google does not support dynamic client registration, so `agents`' default OAuth provider must be replaced.
-- `/mcp/v1` assumes the client handles form elicitation; `/mcp/v1self` is the fallback with a reduced toolset. We target `/mcp/v1` and implement elicitation, because the reduced set drops `send_message` and `delete_event` — the actions an Approval exists for.
+- `/mcp/v1` assumes the client handles form elicitation; `/mcp/v1self` is the fallback with a reduced toolset. We target `/mcp/v1`, because the reduced set drops `send_message` and `delete_event` — the actions an Approval exists for.
+- Elicitation itself is not implemented: a call that would trigger it fails instead of being answered, and the Approval is always taken by our own gate (ADR-0006). That failure has not been observed against a live server yet.
 - Individual `@gmail.com` accounts working against these servers is reported but not documented. Verifying it is a prerequisite of the first real run, not an assumption.
