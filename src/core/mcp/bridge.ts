@@ -44,16 +44,18 @@ function byteLength(text: string): number {
 	return encoder.encode(text).length;
 }
 
-/** Longest prefix of `text` whose UTF-8 encoding fits in `maxBytes`. */
+/** Longest prefix of `text` whose UTF-8 encoding fits in `maxBytes`, never splitting a code point. */
 function headByBytes(text: string, maxBytes: number): string {
-	let low = 0;
-	let high = text.length;
-	while (low < high) {
-		const middle = Math.ceil((low + high) / 2);
-		if (byteLength(text.slice(0, middle)) <= maxBytes) low = middle;
-		else high = middle - 1;
+	let bytes = 0;
+	let end = 0;
+	for (const char of text) {
+		const codePoint = char.codePointAt(0) ?? 0;
+		const size = codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
+		if (bytes + size > maxBytes) break;
+		bytes += size;
+		end += char.length;
 	}
-	return text.slice(0, low);
+	return text.slice(0, end);
 }
 
 /**
@@ -112,14 +114,32 @@ async function offloadIfLarge(
 		// failing the whole tool call because observability storage was full.
 	}
 
-	const nonText = output.filter((block) => block.type !== "text");
 	const suffix = clipped ? "（保存上限を超えたため後半は省略）" : "";
 	const marker = stored
 		? `\n\n[出力が大きいため省略しました（${bytes} bytes）。全文は read_tool_output(id="${id}") で読めます。${suffix}]`
 		: `\n\n[出力が大きいため省略しました（${bytes} bytes）。全文は保存できませんでした。]`;
-	const head = headByBytes(text, Math.max(0, OFFLOAD_THRESHOLD_BYTES - byteLength(marker) - 8));
+	const continuation = `[省略されたテキスト: read_tool_output(id="${id}")]`;
+	const extraBlocks = Math.max(0, textBlocks.length - 1);
+	const headBudget = Math.max(
+		0,
+		OFFLOAD_THRESHOLD_BYTES - byteLength(marker) - extraBlocks * byteLength(continuation) - 8,
+	);
+	const head = headByBytes(text, headBudget);
+	const preserved: Output = [];
+	let inserted = false;
+	for (const block of output) {
+		if (block.type !== "text") {
+			preserved.push(block);
+		} else if (!inserted) {
+			preserved.push({ type: "text", text: `${head}${marker}` });
+			inserted = true;
+		} else {
+			preserved.push({ type: "text", text: continuation });
+		}
+	}
+
 	return {
-		output: [{ type: "text", text: `${head}${marker}` }, ...nonText],
+		output: preserved,
 		...(stored ? { offloaded: { id, bytes } } : {}),
 	};
 }

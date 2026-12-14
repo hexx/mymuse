@@ -9,6 +9,8 @@ export type FakeThread = {
 	snippet: string;
 	labels: string[];
 	ageHours: number;
+	/** Whether the newest message is from the Owner; omitted means unknown. */
+	lastMessageFromMe?: boolean;
 };
 
 export type FakeEvent = { id: string; summary: string; start: string; end?: string; attendees: string[] };
@@ -142,7 +144,8 @@ export class FakeGoogle implements ToolSource {
 			case "list_events":
 				return text({ events: this.events });
 			case "create_event": {
-				const id = `event-${this.events.length + 1}`;
+				let id = `event-${crypto.randomUUID()}`;
+				while (this.events.some((event) => event.id === id)) id = `event-${crypto.randomUUID()}`;
 				let attendees: string[] = [];
 				if (Array.isArray(args.attendeeEmails)) attendees = args.attendeeEmails.map(String);
 				else if (Array.isArray(args.attendees)) attendees = args.attendees.map(String);
@@ -194,6 +197,7 @@ export function defaultFixtures(now = Date.now()): { threads: FakeThread[]; even
 				snippet: "先日の見積もり、今週中に回答いただけますか",
 				labels: ["INBOX"],
 				ageHours: 30,
+				lastMessageFromMe: false,
 			},
 			{
 				id: "thread-2",

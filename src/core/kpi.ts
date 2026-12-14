@@ -75,7 +75,11 @@ export function countUnansweredThreads(
 		const lowered = sender.toLowerCase();
 		if (lowered && ignoredSenders.some((ignored) => lowered.includes(ignored))) continue;
 		if (lowered && lowered.includes(owner)) continue;
-		if (value.lastMessageFromMe === true) continue;
+		const latestInbound =
+			value.lastMessageFromMe === false ||
+			value.latestFromMe === false ||
+			value.isLatestInbound === true;
+		if (!latestInbound) continue;
 		const age = ageHours(value, now);
 		if (age === undefined || age < config.unanswered.ageHours) continue;
 		count += 1;

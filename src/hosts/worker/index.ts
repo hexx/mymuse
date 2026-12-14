@@ -8,7 +8,7 @@ import { createAI } from "agents/models/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { resolveConfig, type MuseConfig } from "../../core/config.ts";
 import { assertGoogleMcpUrl } from "../../core/mcp/origins.ts";
-import { motionAt } from "../../core/motions.ts";
+import { motionsAt } from "../../core/motions.ts";
 import { createMuseRegistry } from "../../core/registry.ts";
 import { MuseRuntime, museHarnessSettings } from "../../core/runtime.ts";
 import { emitTrace, traceReportEvent } from "../../core/trace.ts";
@@ -178,29 +178,31 @@ export default {
 		const config = resolveConfig(
 			env.MYMUSE_CONFIG ? (JSON.parse(env.MYMUSE_CONFIG) as unknown) : {},
 		);
-		const motion = motionAt(config, controller.scheduledTime);
-		if (!motion) {
+		const motions = motionsAt(config, controller.scheduledTime);
+		if (motions.length === 0) {
 			console.error(
 				`[muse] 予定時刻 ${new Date(controller.scheduledTime).toISOString()} は MYMUSE_CONFIG.schedule (${config.timezone}) のどの Motion とも一致しません。wrangler.jsonc の cron と schedule を合わせてください。`,
 			);
 			return;
 		}
 		if (!env.MYMUSE_TOKEN) {
-			console.error(`[muse] MYMUSE_TOKEN が未設定のため ${motion} を起動できません。`);
+			console.error(`[muse] MYMUSE_TOKEN が未設定のため ${motions.join(", ")} を起動できません。`);
 			return;
 		}
-		const response = await env.Muse.getByName("owner").fetch(
-			new Request("https://muse.invalid/api/motion", {
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-					authorization: `Bearer ${env.MYMUSE_TOKEN}`,
-				},
-				body: JSON.stringify({ motion }),
-			}),
-		);
-		if (!response.ok) {
-			console.error(`[muse] ${motion} を起動できませんでした: ${response.status}`);
+		for (const motion of motions) {
+			const response = await env.Muse.getByName("owner").fetch(
+				new Request("https://muse.invalid/api/motion", {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						authorization: `Bearer ${env.MYMUSE_TOKEN}`,
+					},
+					body: JSON.stringify({ motion }),
+				}),
+			);
+			if (!response.ok) {
+				console.error(`[muse] ${motion} を起動できませんでした: ${response.status}`);
+			}
 		}
 	},
 };

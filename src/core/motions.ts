@@ -18,7 +18,8 @@ function unansweredQuery(config: MuseConfig): string {
 	// `newer_than` bounds the search, it is not the age rule: a thread can be
 	// unanswered for 24 hours and still be two weeks old. The age test is stated
 	// separately, and the model compares each thread's last message time.
-	const parts = ["in:inbox", "-from:me", "newer_than:30d"];
+	const lookbackDays = Math.max(30, Math.ceil(config.unanswered.ageHours / 24));
+	const parts = ["in:inbox", "-from:me", `newer_than:${lookbackDays}d`];
 	for (const label of config.unanswered.excludeLabels) parts.push(`-label:${label}`);
 	for (const sender of config.unanswered.ignoreSenders) parts.push(`-from:${sender}`);
 	return parts.join(" ");
@@ -51,18 +52,17 @@ function isoIn(config: MuseConfig, at: number): string {
 	}).format(new Date(at));
 }
 
-/** Which Motion the Owner configured for this local wall-clock time, if any. */
-export function motionAt(config: MuseConfig, at: number = Date.now()): Motion | undefined {
+/** Every Motion the Owner configured for this local wall-clock time. */
+export function motionsAt(config: MuseConfig, at: number = Date.now()): Motion[] {
 	const local = new Intl.DateTimeFormat("en-GB", {
 		timeZone: config.timezone,
 		hour: "2-digit",
 		minute: "2-digit",
 		hourCycle: "h23",
 	}).format(new Date(at));
-	for (const motion of ["digest", "sweep", "dreaming"] as const) {
-		if (config.schedule[motion] === local) return motion;
-	}
-	return undefined;
+	return (["digest", "sweep", "dreaming"] as const).filter(
+		(motion) => config.schedule[motion] === local,
+	);
 }
 
 /**

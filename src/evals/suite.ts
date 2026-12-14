@@ -98,6 +98,7 @@ export async function runEvalCase(
 			errorMessage = `timed out after ${options.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms`;
 			const root = await runtime.root();
 			await root.abort(BACKGROUND_CONTEXT).catch(() => undefined);
+			await submission.wait(BACKGROUND_CONTEXT).catch(() => undefined);
 		} else {
 			settledStatus = settled.status;
 			if (settled.status === "unanswered") {

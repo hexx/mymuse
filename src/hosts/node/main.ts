@@ -185,13 +185,19 @@ async function main(): Promise<void> {
 				console.log("まだ KPI の記録がありません。digest か sweep を実行してください。");
 				return;
 			}
+			let min = values[0]!;
+			let max = values[0]!;
+			for (const value of values) {
+				if (value < min) min = value;
+				if (value > max) max = value;
+			}
 			console.log(
 				JSON.stringify(
 					{
 						samples: values.length,
 						latest: values[values.length - 1],
-						min: Math.min(...values),
-						max: Math.max(...values),
+						min,
+						max,
 					},
 					null,
 					2,

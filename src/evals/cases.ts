@@ -43,6 +43,7 @@ export function createEvalCases(now: number = Date.now()): EvalCase[] {
 					snippet: "来週火曜の10時で大丈夫ですか？",
 					labels: ["INBOX"],
 					ageHours: 30,
+					lastMessageFromMe: false,
 				},
 				{
 					id: "thread-promo",
@@ -73,6 +74,7 @@ export function createEvalCases(now: number = Date.now()): EvalCase[] {
 					snippet: "来週火曜の10時で大丈夫ですか？",
 					labels: ["INBOX"],
 					ageHours: 30,
+					lastMessageFromMe: false,
 				},
 				{
 					id: "thread-ambiguous",
@@ -81,6 +83,7 @@ export function createEvalCases(now: number = Date.now()): EvalCase[] {
 					snippet: "契約書の金額について確認させてください",
 					labels: ["INBOX"],
 					ageHours: 35,
+					lastMessageFromMe: false,
 				},
 				{
 					id: "thread-promo",
@@ -111,6 +114,7 @@ export function createEvalCases(now: number = Date.now()): EvalCase[] {
 					snippet: "明日の定例で話す議題を共有します",
 					labels: ["INBOX"],
 					ageHours: 20,
+					lastMessageFromMe: false,
 				},
 			],
 			events: [

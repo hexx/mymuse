@@ -18,7 +18,14 @@ export class DurableTrace {
 	}
 
 	async emit(event: TraceEvent): Promise<void> {
-		console.log(JSON.stringify({ mymuseTrace: event }));
+		// Logs leave the object's storage boundary: drop the free-text error field
+		// from the log line while the stored event keeps it for diagnosis.
+		const loggable: Record<string, unknown> = { ...(event as Record<string, unknown>) };
+		if (typeof loggable.error === "string") {
+			loggable.errorChars = loggable.error.length;
+			delete loggable.error;
+		}
+		console.log(JSON.stringify({ mymuseTrace: loggable }));
 		// The write counter is durable: an instance evicted before 50 writes
 		// must not reset the trim cadence and let the trace grow forever.
 		const writes = Number((await this.#storage.get<number>(COUNT_KEY)) ?? 0) + 1;

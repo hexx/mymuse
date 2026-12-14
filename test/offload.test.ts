@@ -36,6 +36,7 @@ describe("context offloading", () => {
 					snippet: `BEGIN-${"x".repeat(55_000)}-ENDMARK`,
 					labels: ["INBOX"],
 					ageHours: 30,
+					lastMessageFromMe: false,
 				},
 			],
 			events: [],

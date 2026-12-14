@@ -62,27 +62,34 @@ export function policyExtension(config: MuseConfig, onTrace?: TraceSink): Extens
 						);
 						return { sleep: { signals: [ApprovalDecision.key(key)], until } };
 					}
+					const decided = await api.memo<boolean>("trace.approval.decided", context);
 					if (decision.kind === "expired") {
+						if (decided !== true) {
+							await api.memo("trace.approval.decided", true, context);
+							await emitTrace(onTrace, {
+								at: api.now(),
+								kind: "approval.decided",
+								taskId: String(api.taskId),
+								tool: call.name,
+								allow: false,
+								hasNote: true,
+							});
+						}
+						return { block: "承認待ちのまま期限が切れました。もう一度依頼してください。" };
+					}
+					const allow = decision.value.allow;
+					const note = decision.value.note;
+					if (decided !== true) {
+						await api.memo("trace.approval.decided", true, context);
 						await emitTrace(onTrace, {
 							at: api.now(),
 							kind: "approval.decided",
 							taskId: String(api.taskId),
 							tool: call.name,
-							allow: false,
-							note: "expired",
+							allow,
+							hasNote: Boolean(note),
 						});
-						return { block: "承認待ちのまま期限が切れました。もう一度依頼してください。" };
 					}
-					const allow = decision.value.allow;
-					const note = decision.value.note;
-					await emitTrace(onTrace, {
-						at: api.now(),
-						kind: "approval.decided",
-						taskId: String(api.taskId),
-						tool: call.name,
-						allow,
-						...(note ? { note } : {}),
-					});
 					return allow
 						? undefined
 						: { block: `承認されませんでした: ${note ?? "理由は記録されていません"}` };

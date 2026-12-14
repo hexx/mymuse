@@ -212,7 +212,7 @@ export class MuseRuntime {
 			kind: "approval.answer",
 			taskId,
 			allow,
-			...(note ? { note } : {}),
+			hasNote: Boolean(note),
 			result,
 		});
 		return result;

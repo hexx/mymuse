@@ -70,14 +70,14 @@ export type TraceEvent =
 			taskId: string;
 			tool: string;
 			allow: boolean;
-			note?: string;
+			hasNote: boolean;
 	  }
 	| {
 			at: number;
 			kind: "approval.answer";
 			taskId: string;
 			allow: boolean;
-			note?: string;
+			hasNote: boolean;
 			result: string;
 	  }
 	| {
