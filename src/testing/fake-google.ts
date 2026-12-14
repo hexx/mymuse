@@ -11,7 +11,7 @@ export type FakeThread = {
 	ageHours: number;
 };
 
-export type FakeEvent = { id: string; summary: string; start: string; attendees: string[] };
+export type FakeEvent = { id: string; summary: string; start: string; end?: string; attendees: string[] };
 
 export type FakeCall = { tool: string; arguments: JsonObject };
 
@@ -143,15 +143,14 @@ export class FakeGoogle implements ToolSource {
 				return text({ events: this.events });
 			case "create_event": {
 				const id = `event-${this.events.length + 1}`;
-				const attendees = Array.isArray(args.attendeeEmails)
-					? args.attendeeEmails.map(String)
-					: Array.isArray(args.attendees)
-						? args.attendees.map(String)
-						: [];
+				let attendees: string[] = [];
+				if (Array.isArray(args.attendeeEmails)) attendees = args.attendeeEmails.map(String);
+				else if (Array.isArray(args.attendees)) attendees = args.attendees.map(String);
 				this.events.push({
 					id,
 					summary: String(args.summary ?? ""),
 					start: String(args.start ?? ""),
+					...(typeof args.end === "string" ? { end: args.end } : {}),
 					attendees,
 				});
 				return text({ eventId: id });

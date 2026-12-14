@@ -155,21 +155,22 @@ export class MuseRuntime {
 	/** Hand Muse an instruction from the Owner. Queues behind a running job unless it is a Steer. */
 	async say(text: string, options: { steer?: boolean } = {}): Promise<Submission> {
 		const root = await this.root();
+		const inputKind = options.steer ? "app.human.steer" : "app.human.say";
 		const submission = await root.submit(
 			{
 				type: "input",
 				content: text,
 				...(options.steer ? { whenBusy: "steer" as const } : {}),
-				entry: { kind: "app.human.steer", data: {} },
+				entry: { kind: inputKind, data: {} },
 			},
 			this.#context,
 		);
 		await emitTrace(this.#onTrace, {
 			at: Date.now(),
 			kind: "run.submitted",
-			inputKind: "app.human.steer",
+			inputKind,
 			submissionId: String(submission.id),
-			text,
+			textChars: text.length,
 		});
 		return submission;
 	}

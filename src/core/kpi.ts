@@ -67,13 +67,11 @@ export function countUnansweredThreads(
 		const labels = Array.isArray(value.labels)
 			? value.labels.filter((label): label is string => typeof label === "string").map((label) => label.toLowerCase())
 			: [];
+		if (!labels.includes("inbox")) continue;
 		if (labels.some((label) => excludedLabels.includes(label))) continue;
-		const sender =
-			typeof value.from === "string"
-				? value.from
-				: typeof value.sender === "string"
-					? value.sender
-					: "";
+		let sender = "";
+		if (typeof value.from === "string") sender = value.from;
+		else if (typeof value.sender === "string") sender = value.sender;
 		const lowered = sender.toLowerCase();
 		if (lowered && ignoredSenders.some((ignored) => lowered.includes(ignored))) continue;
 		if (lowered && lowered.includes(owner)) continue;

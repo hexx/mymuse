@@ -52,7 +52,7 @@ export function policyExtension(config: MuseConfig, onTrace?: TraceSink): Extens
 								kind: "approval.requested",
 								taskId: String(api.taskId),
 								tool: call.name,
-								arguments: call.arguments,
+								argumentKeys: Object.keys(call.arguments).sort(),
 							});
 						}
 						const until = await api.memo(

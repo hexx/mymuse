@@ -103,5 +103,6 @@ export type InputKind =
 	| "app.motion.briefing"
 	| "app.motion.dreaming"
 	| "app.human.steer"
+	| "app.human.say"
 	| "app.human.approval"
 	| "app.followup";

@@ -110,10 +110,12 @@ the drafts in Gmail are the evidence.
 ## Trace, KPI, and Evals
 
 The core emits structured Trace events for runs, model responses, tool calls,
-Approval requests/decisions, KPI samples, and failure reports. Node appends
-them to `.mymuse/trace.jsonl`; the Worker logs them and keeps the newest 200 in
-Durable Object storage. The Goal's KPI is counted deterministically from
-`gmail__search_threads` results (`kpi.unanswered_threads`).
+Approval requests/decisions, KPI samples, and failure reports. Events carry IDs,
+tool names, argument keys, and character counts rather than message bodies or
+tool arguments. Node appends them to `.mymuse/trace.jsonl`; the Worker logs
+them and keeps the newest 200 in Durable Object storage. The Goal's KPI is
+counted deterministically from `gmail__search_threads` results
+(`kpi.unanswered_threads`).
 
 `npm run eval` runs the small trajectory dataset in `src/evals/` against a real
 model and the fake Gmail/Calendar tools. It checks the tools called, drafts

@@ -17,6 +17,8 @@ type Output = ToolResultMessage["content"];
 /** Above this size a text tool result is stored out-of-band and replaced by a pointer. */
 const OFFLOAD_THRESHOLD_BYTES = 48_000;
 const OFFLOAD_KEEP = 20;
+const OFFLOAD_STORE_MAX_ITEM_BYTES = 256_000;
+const OFFLOAD_STORE_MAX_TOTAL_BYTES = 1_000_000;
 const encoder = new TextEncoder();
 
 function toOutput(content: McpContent[]): Output {
@@ -82,25 +84,43 @@ async function offloadIfLarge(
 	api: ToolExecutionApi,
 	context: Context,
 ): Promise<{ output: Output; offloaded?: { id: string; bytes: number } }> {
-	if (!output.every((block) => block.type === "text")) return { output };
-	const text = output.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+	const textBlocks = output.filter((block) => block.type === "text");
+	if (textBlocks.length === 0) return { output };
+	const text = textBlocks.map((block) => (block.type === "text" ? block.text : "")).join("\n");
 	const bytes = byteLength(text);
 	if (bytes <= OFFLOAD_THRESHOLD_BYTES) return { output };
 
 	const id = `out-${crypto.randomUUID()}`;
-	await api.commit(async (tx) => {
-		const stored = await tx.doc(ToolOutputDoc, api.conversationId);
-		stored.items.push({ id, tool, at: api.now(), text });
-		if (stored.items.length > OFFLOAD_KEEP) {
-			stored.items.splice(0, stored.items.length - OFFLOAD_KEEP);
-		}
-	}, context);
+	const storedText = headByBytes(text, OFFLOAD_STORE_MAX_ITEM_BYTES);
+	const clipped = storedText.length < text.length;
+	let stored = false;
+	try {
+		await api.commit(async (tx) => {
+			const document = await tx.doc(ToolOutputDoc, api.conversationId);
+			document.items.push({ id, tool, at: api.now(), text: storedText });
+			while (document.items.length > OFFLOAD_KEEP) document.items.shift();
+			let total = document.items.reduce((sum, item) => sum + byteLength(item.text), 0);
+			while (document.items.length > 1 && total > OFFLOAD_STORE_MAX_TOTAL_BYTES) {
+				const removed = document.items.shift();
+				if (!removed) break;
+				total -= byteLength(removed.text);
+			}
+		}, context);
+		stored = true;
+	} catch {
+		// The external call already happened. Keep the bounded head instead of
+		// failing the whole tool call because observability storage was full.
+	}
 
-	const marker = `\n\n[出力が大きいため省略しました（${bytes} bytes）。全文は read_tool_output(id="${id}") で読めます。]`;
+	const nonText = output.filter((block) => block.type !== "text");
+	const suffix = clipped ? "（保存上限を超えたため後半は省略）" : "";
+	const marker = stored
+		? `\n\n[出力が大きいため省略しました（${bytes} bytes）。全文は read_tool_output(id="${id}") で読めます。${suffix}]`
+		: `\n\n[出力が大きいため省略しました（${bytes} bytes）。全文は保存できませんでした。]`;
 	const head = headByBytes(text, Math.max(0, OFFLOAD_THRESHOLD_BYTES - byteLength(marker) - 8));
 	return {
-		output: [{ type: "text", text: `${head}${marker}` }],
-		offloaded: { id, bytes },
+		output: [{ type: "text", text: `${head}${marker}` }, ...nonText],
+		...(stored ? { offloaded: { id, bytes } } : {}),
 	};
 }
 

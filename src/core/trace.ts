@@ -20,7 +20,7 @@ export type TraceEvent =
 			inputKind: InputKind;
 			submissionId: string;
 			motion?: Motion;
-			text?: string;
+			textChars?: number;
 	  }
 	| {
 			at: number;
@@ -45,7 +45,7 @@ export type TraceEvent =
 			taskId: string;
 			tool: string;
 			nested: boolean;
-			arguments: Record<string, unknown>;
+			argumentKeys: string[];
 	  }
 	| {
 			at: number;
@@ -55,14 +55,14 @@ export type TraceEvent =
 			nested: boolean;
 			isError: boolean;
 			diagnostics: string[];
-			outputPreview?: string;
+			outputChars: number;
 	  }
 	| {
 			at: number;
 			kind: "approval.requested";
 			taskId: string;
 			tool: string;
-			arguments: Record<string, unknown>;
+			argumentKeys: string[];
 	  }
 	| {
 			at: number;
@@ -98,12 +98,17 @@ export type TraceEvent =
 
 export type TraceSink = (event: TraceEvent) => void | Promise<void>;
 
+function errorText(error: unknown): string {
+	const text = error instanceof Error ? error.message : String(error);
+	return text.length > 300 ? `${text.slice(0, 300)}…` : text;
+}
+
 export function traceReportEvent(report: Report, at: number = Date.now()): TraceEvent {
 	return {
 		at,
 		kind: "report",
 		reportKind: report.kind,
-		error: report.error instanceof Error ? report.error.message : String(report.error),
+		error: errorText(report.error),
 		...("task" in report && report.task ? { taskKind: report.task.kind } : {}),
 		...("extension" in report && report.extension ? { extension: report.extension } : {}),
 	};
@@ -118,18 +123,15 @@ export async function emitTrace(sink: TraceSink | undefined, event: TraceEvent):
 	}
 }
 
-function previewOutput(output: unknown): string | undefined {
-	if (!Array.isArray(output)) return undefined;
-	const text = output
-		.flatMap((block) => {
-			if (block && typeof block === "object" && "text" in block) {
-				return [String((block as { text: unknown }).text)];
-			}
-			return [];
-		})
-		.join("\n");
-	if (!text) return undefined;
-	return text.length > 500 ? `${text.slice(0, 500)}…` : text;
+function outputLength(output: unknown): number {
+	if (!Array.isArray(output)) return 0;
+	let length = 0;
+	for (const block of output) {
+		if (block && typeof block === "object" && "text" in block) {
+			length += String((block as { text: unknown }).text).length;
+		}
+	}
+	return length;
 }
 
 /** The hooks that turn a normal run, its tools, approvals, and KPI into TraceEvents. */
@@ -148,7 +150,7 @@ export function traceExtension(config: MuseConfig, sink: TraceSink): Extension {
 							taskId: String(api.taskId),
 							tool: call.name,
 							nested: call.parent !== undefined,
-							arguments: call.arguments,
+							argumentKeys: Object.keys(call.arguments).sort(),
 						});
 					}
 					return undefined;
@@ -164,7 +166,7 @@ export function traceExtension(config: MuseConfig, sink: TraceSink): Extension {
 						diagnostics: (result.diagnostics ?? []).map(
 							(diagnostic) => `${diagnostic.code ?? diagnostic.severity}: ${diagnostic.message}`,
 						),
-						...(previewOutput(result.output) ? { outputPreview: previewOutput(result.output) } : {}),
+						outputChars: outputLength(result.output),
 					});
 					if (call.name === "gmail__search_threads" && result.isError !== true) {
 						const threads = parseThreadsOutput(result.output);

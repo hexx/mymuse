@@ -1,6 +1,7 @@
 import type { TraceEvent } from "../../core/trace.ts";
 
 const PREFIX = "mymuse:trace:";
+const COUNT_KEY = "mymuse:trace-meta:writes";
 const KEEP = 200;
 const TRIM_EVERY = 50;
 
@@ -11,8 +12,6 @@ const TRIM_EVERY = 50;
  */
 export class DurableTrace {
 	readonly #storage: DurableObjectStorage;
-	#seq = 0;
-	#writes = 0;
 
 	constructor(storage: DurableObjectStorage) {
 		this.#storage = storage;
@@ -20,10 +19,13 @@ export class DurableTrace {
 
 	async emit(event: TraceEvent): Promise<void> {
 		console.log(JSON.stringify({ mymuseTrace: event }));
-		const key = `${PREFIX}${String(event.at).padStart(13, "0")}-${String(this.#seq++).padStart(8, "0")}`;
+		// The write counter is durable: an instance evicted before 50 writes
+		// must not reset the trim cadence and let the trace grow forever.
+		const writes = Number((await this.#storage.get<number>(COUNT_KEY)) ?? 0) + 1;
+		await this.#storage.put(COUNT_KEY, writes);
+		const key = `${PREFIX}${String(event.at).padStart(13, "0")}-${crypto.randomUUID()}`;
 		await this.#storage.put(key, event);
-		this.#writes += 1;
-		if (this.#writes % TRIM_EVERY !== 0) return;
+		if (writes % TRIM_EVERY !== 0) return;
 		const stored = await this.#storage.list({ prefix: PREFIX });
 		const keys = [...stored.keys()].sort();
 		if (keys.length <= KEEP) return;

@@ -179,7 +179,12 @@ export default {
 			env.MYMUSE_CONFIG ? (JSON.parse(env.MYMUSE_CONFIG) as unknown) : {},
 		);
 		const motion = motionAt(config, controller.scheduledTime);
-		if (!motion) return;
+		if (!motion) {
+			console.error(
+				`[muse] 予定時刻 ${new Date(controller.scheduledTime).toISOString()} は MYMUSE_CONFIG.schedule (${config.timezone}) のどの Motion とも一致しません。wrangler.jsonc の cron と schedule を合わせてください。`,
+			);
+			return;
+		}
 		if (!env.MYMUSE_TOKEN) {
 			console.error(`[muse] MYMUSE_TOKEN が未設定のため ${motion} を起動できません。`);
 			return;

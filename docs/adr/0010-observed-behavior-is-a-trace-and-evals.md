@@ -10,3 +10,4 @@ The Goal's KPI is computed deterministically from `gmail__search_threads` result
 - Trace writes are observability and never fail a run; Node serializes its appends so lines do not interleave.
 - Evals can score the path, not only the final text, because tool calls and approvals are first-class events.
 - The KPI is derived only when a search result has a shape the parser understands; an unrecognized MCP shape yields no KPI sample rather than a guessed number.
+- Trace events carry IDs, tool names, argument keys, character counts, and KPI numbers — not message bodies, tool arguments, or output text — so the JSONL file and Worker logs do not become a second copy of the Owner's mail.
