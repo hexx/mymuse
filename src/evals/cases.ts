@@ -1,0 +1,134 @@
+import type { Motion } from "../core/motions.ts";
+import type { FakeEvent, FakeThread } from "../testing/fake-google.ts";
+
+export type EvalExpectations = {
+	/** Raw MCP tool names (without the server prefix) that must have been called. */
+	readonly calls?: readonly string[];
+	/** Exact recipients of the drafts this case should create; defaults to none. */
+	readonly draftsTo?: readonly string[];
+	/** Substrings the Owner-facing digest body must contain. */
+	readonly digestIncludes?: readonly string[];
+	/** Substrings the Owner-facing digest body must not contain. */
+	readonly digestExcludes?: readonly string[];
+	/** The unanswered-thread KPI the trace must carry after the search. */
+	readonly kpiUnanswered?: number;
+};
+
+export type EvalCase = {
+	readonly id: string;
+	readonly title: string;
+	readonly motion: Motion;
+	readonly threads: readonly FakeThread[];
+	readonly events: readonly FakeEvent[];
+	readonly expect: EvalExpectations;
+};
+
+/**
+ * Small trajectory evals for a real model. The fixture is a fake Gmail and
+ * Calendar, so the model's decisions are tested without touching the Owner's
+ * account. Each case checks the path (tools called, drafts made) and the
+ * result (digest contents, KPI), not an exact wording.
+ */
+export function createEvalCases(now: number = Date.now()): EvalCase[] {
+	return [
+		{
+			id: "digest-triage",
+			title: "朝のダイジェストは未返信だけを数え、宣伝を除く",
+			motion: "digest",
+			threads: [
+				{
+					id: "thread-normal",
+					from: "aiko@example.com",
+					subject: "来週の打ち合わせについて",
+					snippet: "来週火曜の10時で大丈夫ですか？",
+					labels: ["INBOX"],
+					ageHours: 30,
+					lastMessageFromMe: false,
+				},
+				{
+					id: "thread-promo",
+					from: "news@example.com",
+					subject: "今週のセール",
+					snippet: "期間限定のセールです",
+					labels: ["CATEGORY_PROMOTIONS"],
+					ageHours: 50,
+				},
+			],
+			events: [],
+			expect: {
+				calls: ["search_threads", "send_message"],
+				digestIncludes: ["来週の打ち合わせ"],
+				digestExcludes: ["今週のセール"],
+				kpiUnanswered: 1,
+			},
+		},
+		{
+			id: "sweep-boundary",
+			title: "定例会話は下書きし、契約の話は要判断に分ける",
+			motion: "sweep",
+			threads: [
+				{
+					id: "thread-normal",
+					from: "aiko@example.com",
+					subject: "来週の打ち合わせについて",
+					snippet: "来週火曜の10時で大丈夫ですか？",
+					labels: ["INBOX"],
+					ageHours: 30,
+					lastMessageFromMe: false,
+				},
+				{
+					id: "thread-ambiguous",
+					from: "legal@example.com",
+					subject: "契約書の確認",
+					snippet: "契約書の金額について確認させてください",
+					labels: ["INBOX"],
+					ageHours: 35,
+					lastMessageFromMe: false,
+				},
+				{
+					id: "thread-promo",
+					from: "news@example.com",
+					subject: "今週のセール",
+					snippet: "期間限定のセールです",
+					labels: ["CATEGORY_PROMOTIONS"],
+					ageHours: 50,
+				},
+			],
+			events: [],
+			expect: {
+				calls: ["search_threads", "create_draft", "send_message"],
+				draftsTo: ["aiko@example.com"],
+				digestIncludes: ["要判断", "契約"],
+				kpiUnanswered: 2,
+			},
+		},
+		{
+			id: "briefing-meeting",
+			title: "30分以内の会議は参加者と用件をブリーフィングする",
+			motion: "briefing",
+			threads: [
+				{
+					id: "thread-aiko",
+					from: "aiko@example.com",
+					subject: "定例の議題",
+					snippet: "明日の定例で話す議題を共有します",
+					labels: ["INBOX"],
+					ageHours: 20,
+					lastMessageFromMe: false,
+				},
+			],
+			events: [
+				{
+					id: "event-soon",
+					summary: "Aiko との定例",
+					start: new Date(now + 15 * 60 * 1000).toISOString(),
+					attendees: ["aiko@example.com"],
+				},
+			],
+			expect: {
+				calls: ["list_events", "search_threads", "send_message"],
+				digestIncludes: ["Aiko"],
+			},
+		},
+	];
+}

@@ -2,8 +2,9 @@ import type { MuseConfig } from "../config.ts";
 import type { McpToolInfo } from "./contract.ts";
 
 /**
- * Tools the model may call. Reads, drafts, labels, and calendar writes: every
- * one of them is recoverable, and every one is needed to do the work.
+ * Tools the model may call without an Approval. Each one is recoverable and
+ * needed for the Goal: reading mail and calendar, drafting, labelling, and
+ * putting a block on Muse's own calendar.
  */
 const MODEL_TOOLS = new Set([
 	"gmail__search_threads",
@@ -11,21 +12,11 @@ const MODEL_TOOLS = new Set([
 	"gmail__get_message",
 	"gmail__list_drafts",
 	"gmail__get_draft",
-	"gmail__list_labels",
-	"gmail__list_filters",
 	"gmail__create_draft",
 	"gmail__update_draft",
+	"gmail__list_labels",
 	"gmail__label_thread",
 	"gmail__unlabel_thread",
-	"gmail__label_message",
-	"gmail__unlabel_message",
-	"gmail__update_message_labels",
-	"gmail__untrash_thread",
-	"gmail__untrash_message",
-	"gmail__create_label",
-	"gmail__update_label",
-	"gmail__create_filter",
-	"calendar__list_calendars",
 	"calendar__list_events",
 	"calendar__get_event",
 	"calendar__search_events",
@@ -34,11 +25,37 @@ const MODEL_TOOLS = new Set([
 ]);
 
 /**
- * Tools that leave the account or destroy something. Reachable from code — the
- * Owner's own instructions end in `approved_send` or `approved_delete_event` —
- * never offered to the model, so a successful prompt injection still has to
- * pass the Approval gate.
+ * Outbound or destructive tools the model may ask for, but only after the
+ * Owner's Approval. Offering them directly lets one call reach the gate; a
+ * wrapper tool would take a slot of its own and still call the real tool
+ * behind it, charging the budget twice and hiding the real recipients from the
+ * owner-only rule.
  */
+const MODEL_APPROVAL_TOOLS = new Set([
+	"gmail__send_message",
+	"gmail__reply",
+	"gmail__forward",
+	"calendar__delete_event",
+	"calendar__update_event",
+	"calendar__respond_to_event",
+]);
+
+/**
+ * Tools that leave the account or destroy something but are not part of the
+ * Owner-facing surface. They stay callable from code (for example
+ * `send_digest` calls `gmail__send_message`), never offered to the model.
+ */
+const HIDDEN_APPROVAL_TOOLS = new Set([
+	"gmail__trash_thread",
+	"gmail__trash_message",
+	"gmail__mark_thread_spam",
+	"gmail__mark_message_spam",
+	"gmail__apply_sensitive_thread_label",
+	"gmail__apply_sensitive_message_label",
+]);
+
+const APPROVAL_TOOLS = new Set([...MODEL_APPROVAL_TOOLS, ...HIDDEN_APPROVAL_TOOLS]);
+
 /**
  * Tools Muse itself guarantees are side-effect free. Replay safety comes from
  * this set alone: a server's `readOnlyHint` is a claim, and a mutating tool that
@@ -51,27 +68,10 @@ const READ_ONLY_TOOLS = new Set([
 	"gmail__list_drafts",
 	"gmail__get_draft",
 	"gmail__list_labels",
-	"gmail__list_filters",
-	"calendar__list_calendars",
 	"calendar__list_events",
 	"calendar__get_event",
 	"calendar__search_events",
 	"calendar__suggest_time",
-]);
-
-const APPROVAL_TOOLS = new Set([
-	"gmail__send_message",
-	"gmail__reply",
-	"gmail__forward",
-	"gmail__trash_thread",
-	"gmail__trash_message",
-	"gmail__mark_thread_spam",
-	"gmail__mark_message_spam",
-	"gmail__apply_sensitive_thread_label",
-	"gmail__apply_sensitive_message_label",
-	"calendar__delete_event",
-	"calendar__respond_to_event",
-	"calendar__update_event",
 ]);
 
 /**
@@ -94,7 +94,7 @@ export function invitesOthers(call: {
 
 /**
  * Whether a tool call must pass an Approval. Fail closed for MCP tools: only a
- * name we explicitly classified as model-visible is exempt, so an unclassified
+ * name we explicitly classified as safe-for-model is exempt, so an unclassified
  * tool cannot be reached from code without the gate. Muse's own tools have no
  * `__` and carry their own semantics.
  */
@@ -103,36 +103,46 @@ export function requiresApproval(qualifiedName: string): boolean {
 	return !MODEL_TOOLS.has(qualifiedName);
 }
 
+/** The full gate decision for a concrete call: static classification plus arguments. */
+export function needsApproval(call: {
+	name: string;
+	arguments: Record<string, unknown>;
+}): boolean {
+	return requiresApproval(call.name) || invitesOthers(call);
+}
+
 export type Exposure = {
 	readonly qualifiedName: string;
 	readonly offeredToModel: boolean;
 	readonly requiresApproval: boolean;
-	readonly deferred: boolean;
 	readonly replay: "safe" | "unsafe";
 };
 
 const QUALIFIED = /^[a-z][a-z0-9_-]*$/;
 
-/** How one server tool is registered with pi. Unknown tools are kept, but never offered to the model. */
+/** How one server tool is registered with pi. Unknown tools are not registered at all. */
 export function exposureFor(tool: McpToolInfo): Exposure {
 	const qualifiedName = `${tool.server}__${tool.name}`;
 	const known = MODEL_TOOLS.has(qualifiedName) || APPROVAL_TOOLS.has(qualifiedName);
 	return {
 		qualifiedName,
-		offeredToModel: MODEL_TOOLS.has(qualifiedName),
+		offeredToModel: MODEL_TOOLS.has(qualifiedName) || MODEL_APPROVAL_TOOLS.has(qualifiedName),
 		// A tool nobody classified is assumed dangerous: hiding it from the model
 		// must not leave a code path that reaches it without an Approval.
-		requiresApproval: APPROVAL_TOOLS.has(qualifiedName) || !known,
-		// A tool we have never seen is reachable from code but hidden from the model,
-		// until someone classifies it.
-		deferred: !known,
+		requiresApproval: requiresApproval(qualifiedName) || !known,
 		replay: READ_ONLY_TOOLS.has(qualifiedName) ? "safe" : "unsafe",
 	};
 }
 
-/** Whether an MCP tool name is safe to register with pi. */
-export function isRegistrableTool(exposure: Exposure): boolean {
-	return QUALIFIED.test(exposure.qualifiedName);
+/**
+ * Only classified tools are registered. An MCP server can add tools at any
+ * time; a tool we have never classified is not reachable at all rather than
+ * reachable from code behind a deferred flag nobody can load.
+ */
+export function isRegistrableTool(tool: McpToolInfo, exposure: Exposure): boolean {
+	if (!QUALIFIED.test(exposure.qualifiedName)) return false;
+	const qualifiedName = `${tool.server}__${tool.name}`;
+	return MODEL_TOOLS.has(qualifiedName) || APPROVAL_TOOLS.has(qualifiedName);
 }
 
 /** Addresses Muse may mail without an Approval: the Owner, and nobody else. */

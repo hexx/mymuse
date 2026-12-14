@@ -5,22 +5,13 @@ import {
 	type Extension,
 	type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
-import { obj, opt, str } from "@earendil-works/pi-schema";
+import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import type { MuseConfig } from "../config.ts";
-import { OutboxDoc } from "../documents.ts";
+import { ToolOutputDoc } from "../documents.ts";
 
 const SendDigestParams = obj({
 	subject: str(),
 	body: str(),
-});
-
-const ApprovedSendParams = obj({
-	draftId: str(),
-});
-
-const ApprovedDeleteEventParams = obj({
-	eventId: str(),
-	reason: opt(str()),
 });
 
 const ScheduleFollowUpParams = obj({
@@ -28,7 +19,16 @@ const ScheduleFollowUpParams = obj({
 	note: str(),
 });
 
-/** The tools Muse has of its own: the Owner-facing surface, and two guarded actions. */
+const ReadToolOutputParams = obj({
+	id: str(),
+	offset: opt(num()),
+	limit: opt(num()),
+});
+
+const READ_OUTPUT_DEFAULT = 20_000;
+const READ_OUTPUT_MAX = 48_000;
+
+/** The tools Muse has of its own: the Owner-facing surface and a few helpers. */
 export function museToolsExtension(config: MuseConfig): Extension {
 	const sendDigest = defineTool({
 		name: "send_digest",
@@ -52,62 +52,7 @@ export function museToolsExtension(config: MuseConfig): Extension {
 					isError: true,
 				};
 			}
-			await api.commit(async (tx) => {
-				const outbox = await tx.doc(OutboxDoc, api.conversationId);
-				outbox.sent.push({ at: api.now(), to: config.owner.email, subject });
-				if (outbox.sent.length > 50) outbox.sent.splice(0, outbox.sent.length - 50);
-			}, context);
 			return { output: [{ type: "text", text: `digest を ${config.owner.email} に送りました。` }] };
-		},
-	});
-
-	const approvedSend = defineTool({
-		name: "approved_send",
-		description:
-			"オーナーが用意した下書きを送信する。オーナー本人にだけ送る場合は承認なしで通り、それ以外は承認ゲートで止まる。",
-		parameters: ApprovedSendParams,
-		replay: "unsafe",
-		execute: async (
-			{ draftId },
-			api: ToolExecutionApi,
-			context: Context,
-		) => {
-			const send = await api.executeTool("gmail__send_message", { draftId }, context);
-			return {
-				output: send.isError
-					? [{ type: "text" as const, text: `送信できませんでした: ${String(send.structuredOutput ?? "")}` }]
-					: [{ type: "text" as const, text: `下書き ${draftId} を送信しました。` }],
-				isError: send.isError,
-			};
-		},
-	});
-
-	const approvedDeleteEvent = defineTool({
-		name: "approved_delete_event",
-		description: "予定を削除する。取り消せないので必ず承認ゲートを通る。",
-		parameters: ApprovedDeleteEventParams,
-		replay: "unsafe",
-		execute: async (
-			{ eventId, reason },
-			api: ToolExecutionApi,
-			context: Context,
-		) => {
-			const removed = await api.executeTool(
-				"calendar__delete_event",
-				{ eventId },
-				context,
-			);
-			return {
-				output: removed.isError
-					? [{ type: "text" as const, text: `削除できませんでした: ${String(removed.structuredOutput ?? "")}` }]
-					: [
-							{
-								type: "text" as const,
-								text: `予定 ${eventId} を削除しました。${reason ? `理由: ${reason}` : ""}`,
-							},
-						],
-				isError: removed.isError,
-			};
 		},
 	});
 
@@ -141,8 +86,38 @@ export function museToolsExtension(config: MuseConfig): Extension {
 		},
 	});
 
+	const readToolOutput = defineTool({
+		name: "read_tool_output",
+		description:
+			"大きすぎて省略されたツール出力の全文を読む。id は省略時に表示されたものを指定する。offset と limit で文字単位の範囲を指定できる。",
+		parameters: ReadToolOutputParams,
+		replay: "safe",
+		execute: async ({ id, offset, limit }, api: ToolExecutionApi, context: Context) => {
+			const stored = await api.snapshot(ToolOutputDoc, api.conversationId, context);
+			const item = stored?.items.find((entry) => entry.id === id);
+			if (!item) {
+				return {
+					output: [{ type: "text", text: `その id の出力は保存されていません: ${id}` }],
+					isError: true,
+				};
+			}
+			const start = Math.max(0, Math.trunc(offset ?? 0));
+			const size = Math.min(READ_OUTPUT_MAX, Math.max(1, Math.trunc(limit ?? READ_OUTPUT_DEFAULT)));
+			const slice = item.text.slice(start, start + size);
+			if (!slice) {
+				return {
+					output: [{ type: "text", text: `指定位置には内容がありません（全${item.text.length}文字）。` }],
+					isError: true,
+				};
+			}
+			const end = Math.min(item.text.length, start + slice.length);
+			const suffix = end < item.text.length ? `\n\n[${start}-${end} / ${item.text.length} 文字]` : "";
+			return { output: [{ type: "text", text: `${slice}${suffix}` }] };
+		},
+	});
+
 	return defineExtension({
 		name: "muse.tools",
-		tools: [sendDigest, approvedSend, approvedDeleteEvent, scheduleFollowUp],
+		tools: [sendDigest, scheduleFollowUp, readToolOutput],
 	});
 }

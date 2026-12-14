@@ -6,7 +6,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { resolveConfig } from "../../src/core/config.ts";
 import { MuseRuntime } from "../../src/core/runtime.ts";
 import { scriptedModel } from "../../src/testing/scripted-model.ts";
-import { FakeGoogle, defaultFixtures } from "../fake-google.ts";
+import { FakeGoogle, defaultFixtures } from "../../src/testing/fake-google.ts";
 
 const [dbPath, markerPath] = process.argv.slice(2);
 if (!dbPath || !markerPath) throw new Error("usage: child.ts <db> <marker>");

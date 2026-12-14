@@ -63,7 +63,7 @@ export async function openNodeRuntime(config: MuseConfig): Promise<OpenedRuntime
 		models,
 		storage,
 		sources,
-		onReport: (report) => trace.report(report),
+		onTrace: (event) => trace.emit(event),
 	});
 
 	return {
@@ -74,6 +74,7 @@ export async function openNodeRuntime(config: MuseConfig): Promise<OpenedRuntime
 		close: async () => {
 			for (const source of sources) await source.close().catch(() => undefined);
 			await runtime.close();
+			await trace.flush();
 		},
 	};
 }

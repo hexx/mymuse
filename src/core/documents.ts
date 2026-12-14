@@ -1,16 +1,35 @@
 import { defineDoc, defineSignal } from "@earendil-works/pi-durable";
 import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 
+/** One durable note Muse keeps about the Owner or about the work. */
+export type MemoryItem = { id: string; text: string; at: number };
+
 /** What Muse carries between runs. `owner` is about the person, `muse` is about the work. */
-export type MemoryState = { owner: string[]; muse: string[] };
+export type MemoryState = { owner: MemoryItem[]; muse: MemoryItem[] };
+
+type LegacyMemory = { owner?: string[]; muse?: string[] };
 
 export const MemoryDoc = defineDoc<MemoryState>({
 	kind: "app.memory",
-	version: 1,
+	version: 2,
 	scope: "conversation",
 	history: "latest",
 	fork: "initial",
 	initial: () => ({ owner: [], muse: [] }),
+	migrate: (value, fromVersion) => {
+		if (fromVersion >= 2) return value as unknown as MemoryState;
+		const legacy = value as LegacyMemory;
+		const upgrade = (items: string[] | undefined, prefix: string): MemoryItem[] =>
+			(items ?? []).map((text, index) => ({
+				id: `${prefix}-${index + 1}`,
+				text,
+				at: 0,
+			}));
+		return {
+			owner: upgrade(legacy.owner, "owner"),
+			muse: upgrade(legacy.muse, "muse"),
+		};
+	},
 	checkpointWhen: () => false,
 });
 
@@ -56,16 +75,17 @@ export const DraftsDoc = defineDoc<DraftsState>({
 	checkpointWhen: () => false,
 });
 
-/** What Muse has sent to the Owner, so the dashboard can show it and a retry cannot double-send silently. */
-export type OutboxState = { sent: { at: number; to: string; subject: string }[] };
+/** Full text of tool outputs too large to keep inline in the conversation. */
+export type OffloadedOutput = { id: string; tool: string; at: number; text: string };
+export type ToolOutputState = { items: OffloadedOutput[] };
 
-export const OutboxDoc = defineDoc<OutboxState>({
-	kind: "app.outbox",
+export const ToolOutputDoc = defineDoc<ToolOutputState>({
+	kind: "app.tool-output",
 	version: 1,
 	scope: "conversation",
 	history: "latest",
 	fork: "initial",
-	initial: () => ({ sent: [] }),
+	initial: () => ({ items: [] }),
 	checkpointWhen: () => false,
 });
 
@@ -83,15 +103,6 @@ export type InputKind =
 	| "app.motion.briefing"
 	| "app.motion.dreaming"
 	| "app.human.steer"
+	| "app.human.say"
 	| "app.human.approval"
 	| "app.followup";
-
-export const INPUT_KIND: Record<InputKind, InputKind> = {
-	"app.motion.digest": "app.motion.digest",
-	"app.motion.sweep": "app.motion.sweep",
-	"app.motion.briefing": "app.motion.briefing",
-	"app.motion.dreaming": "app.motion.dreaming",
-	"app.human.steer": "app.human.steer",
-	"app.human.approval": "app.human.approval",
-	"app.followup": "app.followup",
-};

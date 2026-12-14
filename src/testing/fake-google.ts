@@ -1,6 +1,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import type { McpCallResult, McpToolInfo, ToolSource } from "../src/core/mcp/contract.ts";
+import type { McpCallResult, McpToolInfo, ToolSource } from "../core/mcp/contract.ts";
 
 export type FakeThread = {
 	id: string;
@@ -9,9 +9,11 @@ export type FakeThread = {
 	snippet: string;
 	labels: string[];
 	ageHours: number;
+	/** Whether the newest message is from the Owner; omitted means unknown. */
+	lastMessageFromMe?: boolean;
 };
 
-export type FakeEvent = { id: string; summary: string; start: string; attendees: string[] };
+export type FakeEvent = { id: string; summary: string; start: string; end?: string; attendees: string[] };
 
 export type FakeCall = { tool: string; arguments: JsonObject };
 
@@ -77,6 +79,15 @@ export class FakeGoogle implements ToolSource {
 				type: "object",
 				properties: { calendarId: { type: "string" }, startTime: { type: "string" } },
 			}),
+			tool("calendar", "create_event", false, {
+				type: "object",
+				properties: {
+					summary: { type: "string" },
+					start: { type: "string" },
+					end: { type: "string" },
+					attendeeEmails: { type: "array", items: { type: "string" } },
+				},
+			}),
 			tool("calendar", "delete_event", false, {
 				type: "object",
 				properties: { eventId: { type: "string" } },
@@ -132,6 +143,21 @@ export class FakeGoogle implements ToolSource {
 			}
 			case "list_events":
 				return text({ events: this.events });
+			case "create_event": {
+				let id = `event-${crypto.randomUUID()}`;
+				while (this.events.some((event) => event.id === id)) id = `event-${crypto.randomUUID()}`;
+				let attendees: string[] = [];
+				if (Array.isArray(args.attendeeEmails)) attendees = args.attendeeEmails.map(String);
+				else if (Array.isArray(args.attendees)) attendees = args.attendees.map(String);
+				this.events.push({
+					id,
+					summary: String(args.summary ?? ""),
+					start: String(args.start ?? ""),
+					...(typeof args.end === "string" ? { end: args.end } : {}),
+					attendees,
+				});
+				return text({ eventId: id });
+			}
 			case "delete_event":
 				this.events = this.events.filter((event) => event.id !== args.eventId);
 				return text({ deleted: true });
@@ -171,6 +197,7 @@ export function defaultFixtures(now = Date.now()): { threads: FakeThread[]; even
 				snippet: "先日の見積もり、今週中に回答いただけますか",
 				labels: ["INBOX"],
 				ageHours: 30,
+				lastMessageFromMe: false,
 			},
 			{
 				id: "thread-2",

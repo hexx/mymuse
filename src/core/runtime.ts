@@ -18,9 +18,10 @@ import {
 	type InputKind,
 } from "./documents.ts";
 import type { ToolSource } from "./mcp/contract.ts";
-import { requiresApproval } from "./mcp/exposure.ts";
+import { needsApproval } from "./mcp/exposure.ts";
 import { createMuseRegistry } from "./registry.ts";
 import { MOTION_INPUT, motionPrompt, type Motion } from "./motions.ts";
+import { emitTrace, traceReportEvent, type TraceSink } from "./trace.ts";
 
 export type MuseRuntimeOptions = {
 	readonly config: MuseConfig;
@@ -31,11 +32,27 @@ export type MuseRuntimeOptions = {
 	readonly context?: Context;
 	readonly onWake?: (wake: Wake) => void;
 	readonly onReport?: (report: Report) => void;
+	/** Structured events for the host's Trace sink. */
+	readonly onTrace?: TraceSink;
 	readonly clock?: () => number;
 	readonly settings?: HarnessSettings;
 	/** Extra extensions for the host, installed after Muse's own. */
 	readonly extensions?: readonly import("@earendil-works/pi-durable").Extension[];
 };
+
+/** Muse's harness-wide defaults, with the Owner's compaction overrides applied last. */
+export function museHarnessSettings(base?: HarnessSettings): HarnessSettings {
+	return {
+		...(base ?? {}),
+		compaction: {
+			enabled: true,
+			reserveTokens: 16_384,
+			keepRecentTokens: 20_000,
+			backgroundTokens: 32_768,
+			...(base?.compaction ?? {}),
+		},
+	};
+}
 
 /** One tool call waiting on the Owner's answer. */
 export type PendingApproval = {
@@ -53,16 +70,19 @@ export class MuseRuntime {
 	readonly #harness: Harness;
 	readonly #config: MuseConfig;
 	readonly #context: Context;
+	readonly #onTrace: TraceSink | undefined;
 	#root: Conversation | undefined;
 
 	private constructor(
 		harness: Harness,
 		config: MuseConfig,
 		context: Context,
+		onTrace?: TraceSink,
 	) {
 		this.#harness = harness;
 		this.#config = config;
 		this.#context = context;
+		this.#onTrace = onTrace;
 	}
 
 	static async open(options: MuseRuntimeOptions): Promise<MuseRuntime> {
@@ -71,7 +91,14 @@ export class MuseRuntime {
 			options.config,
 			options.sources,
 			options.extensions ?? [],
+			{ ...(options.onTrace ? { onTrace: options.onTrace } : {}) },
 		);
+
+		const onReport = (report: Report) => {
+			void emitTrace(options.onTrace, traceReportEvent(report));
+			options.onReport?.(report);
+		};
+		const settings = museHarnessSettings(options.settings);
 
 		const harness = await Harness.open(
 			options.storage,
@@ -79,18 +106,23 @@ export class MuseRuntime {
 				models: options.models,
 				registry,
 				...(options.onWake ? { onWake: options.onWake } : {}),
-				...(options.onReport ? { onReport: options.onReport } : {}),
+				...(options.onReport || options.onTrace ? { onReport } : {}),
 				...(options.clock ? { now: options.clock } : {}),
-				...(options.settings ? { settings: options.settings } : {}),
+				settings,
 			},
 			context,
 		);
-		return new MuseRuntime(harness, options.config, context);
+		return new MuseRuntime(harness, options.config, context, options.onTrace);
 	}
 
 	/** Wrap a Harness that someone else opened, such as `PiHarness` on a Durable Object. */
-	static attach(harness: Harness, config: MuseConfig, context: Context): MuseRuntime {
-		return new MuseRuntime(harness, config, context);
+	static attach(
+		harness: Harness,
+		config: MuseConfig,
+		context: Context,
+		options: { onTrace?: TraceSink } = {},
+	): MuseRuntime {
+		return new MuseRuntime(harness, config, context, options.onTrace);
 	}
 
 	get harness(): Harness {
@@ -123,21 +155,30 @@ export class MuseRuntime {
 	/** Hand Muse an instruction from the Owner. Queues behind a running job unless it is a Steer. */
 	async say(text: string, options: { steer?: boolean } = {}): Promise<Submission> {
 		const root = await this.root();
-		return root.submit(
+		const inputKind = options.steer ? "app.human.steer" : "app.human.say";
+		const submission = await root.submit(
 			{
 				type: "input",
 				content: text,
 				...(options.steer ? { whenBusy: "steer" as const } : {}),
-				entry: { kind: "app.human.steer", data: {} },
+				entry: { kind: inputKind, data: {} },
 			},
 			this.#context,
 		);
+		await emitTrace(this.#onTrace, {
+			at: Date.now(),
+			kind: "run.submitted",
+			inputKind,
+			submissionId: String(submission.id),
+			textChars: text.length,
+		});
+		return submission;
 	}
 
 	/** Start a Motion. The prompt is fixed, so the same Motion means the same thing every day. */
 	async run(motion: Motion): Promise<Submission> {
 		const root = await this.root();
-		return root.submit(
+		const submission = await root.submit(
 			{
 				type: "input",
 				content: motionPrompt(motion, this.#config),
@@ -145,19 +186,36 @@ export class MuseRuntime {
 			},
 			this.#context,
 		);
+		await emitTrace(this.#onTrace, {
+			at: Date.now(),
+			kind: "run.submitted",
+			inputKind: MOTION_INPUT[motion],
+			submissionId: String(submission.id),
+			motion,
+		});
+		return submission;
 	}
 
 	/** Answer a parked approval gate. `taskId` is the tool task the dashboard showed. */
 	async approve(taskId: string, allow: boolean, note?: string): Promise<string> {
 		// Task ids are numbers inside pi and strings on the wire.
 		const id = (/^\d+$/.test(taskId) ? Number(taskId) : taskId) as never;
-		return this.#harness.signal(
+		const result = await this.#harness.signal(
 			id,
 			ApprovalDecision,
 			taskId,
 			{ allow, ...(note ? { note } : {}) },
 			this.#context,
 		);
+		await emitTrace(this.#onTrace, {
+			at: Date.now(),
+			kind: "approval.answer",
+			taskId,
+			allow,
+			hasNote: Boolean(note),
+			result,
+		});
+		return result;
 	}
 
 	/** Tool calls parked on an Approval, with the call they are about. */
@@ -177,7 +235,7 @@ export class MuseRuntime {
 				| { kind: "model"; assistant: string; callId: string }
 				| { kind: "nested"; call: { name: string; arguments: JsonObject } };
 			if (input.kind === "nested") {
-				if (!requiresApproval(input.call.name)) continue;
+				if (!needsApproval(input.call)) continue;
 				pending.push({
 					taskId: String(task.record.id),
 					tool: input.call.name,
@@ -192,7 +250,14 @@ export class MuseRuntime {
 			const call = blocks.find(
 				(block) => block.type === "toolCall" && block.id === input.callId,
 			);
-			if (call && call.type === "toolCall" && requiresApproval(call.name)) {
+			if (
+				call &&
+				call.type === "toolCall" &&
+				needsApproval({
+					name: call.name,
+					arguments: call.arguments as unknown as Record<string, unknown>,
+				})
+			) {
 				pending.push({
 					taskId: String(task.record.id),
 					tool: call.name,
@@ -203,7 +268,11 @@ export class MuseRuntime {
 		return pending;
 	}
 
-	/** Stop every tool call before it runs. Takes effect on the next call; running work is not interrupted. */
+	/**
+	 * The kill switch: set the durable halt flag so every later tool call is
+	 * blocked, and abort the current run and any parked or waiting tasks so they
+	 * stop now rather than at the next call.
+	 */
 	async halt(reason?: string): Promise<void> {
 		const root = await this.root();
 		await root.commit(async (tx) => {
@@ -212,6 +281,7 @@ export class MuseRuntime {
 			control.reason = reason ?? null;
 			control.since = Date.now();
 		}, this.#context);
+		await root.abort(this.#context);
 	}
 
 	async unhalt(): Promise<void> {
@@ -248,6 +318,32 @@ export class MuseRuntime {
 			this.#context,
 		);
 		return [...page.items].reverse();
+	}
+
+	/** Summarize older transcript entries now. Automatic compaction also runs from the harness settings. */
+	async compact(instructions?: string) {
+		const root = await this.root();
+		const taskId = await root.compact(instructions, this.#context);
+		const settled = await this.#harness.waitForTask(taskId, this.#context);
+		const outcome = settled.state.status === "terminal" ? settled.state.outcome : undefined;
+		const result = outcome?.status === "completed" ? (outcome.result as { entryId?: number; submissionId?: number }) : undefined;
+		let entryId = result?.entryId !== undefined ? String(result.entryId) : undefined;
+		if (result?.submissionId !== undefined) {
+			const submission = await this.#harness.submission(result.submissionId as never, this.#context);
+			const placed = await submission?.wait(this.#context);
+			if (placed && "entry" in placed && placed.entry !== undefined) entryId = String(placed.entry);
+		}
+		return {
+			taskId: String(taskId),
+			status: outcome?.status ?? settled.state.status,
+			...(entryId !== undefined ? { entryId } : {}),
+		};
+	}
+
+	/** Start a new context with a handoff note, keeping the old transcript in storage. */
+	async handoff(note: string): Promise<void> {
+		const root = await this.root();
+		await root.reset(note, this.#context);
 	}
 
 	async usage() {

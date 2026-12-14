@@ -41,7 +41,7 @@ A decision only the Owner can make, required before Muse takes an action that ca
 _Avoid_: confirmation, consent, sign-off
 
 **Halt**:
-The Owner's order that Muse stop acting, which takes effect before the next action and lasts until the Owner lifts it.
+The Owner's order that Muse stop acting — current work and parked tasks stop too — and stay stopped until the Owner lifts it.
 _Avoid_: pause, stop, kill switch
 
 **Memory**:
@@ -59,3 +59,15 @@ _Avoid_: interrupt, message, follow-up
 **Trace**:
 The record of one run: what Muse was asked, what it did, and how it ended. Dreaming and evals read Traces.
 _Avoid_: log, telemetry, audit trail
+
+**KPI**:
+The number that says whether the Goal is being met — for Muse, the count of Unanswered threads. It is measured from evidence, not from the model's self-report.
+_Avoid_: metric, score
+
+**Compaction**:
+Shrinking what the model sees by summarizing older transcript entries while keeping them in storage.
+_Avoid_: summarization, reset, Dreaming
+
+**Eval**:
+A repeatable check of one Trace's trajectory and result against a case, run against a real model or a scripted one.
+_Avoid_: test, benchmark

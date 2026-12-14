@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
 import { MuseRuntime } from "../src/core/runtime.ts";
 import { scriptedModel, type ScriptedTurn } from "../src/testing/scripted-model.ts";
-import { defaultFixtures, FakeGoogle } from "./fake-google.ts";
+import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
 
 const OWNER = "owner@example.com";
 
@@ -54,7 +54,7 @@ describe("Muse over pi-durable", () => {
 
 	it("parks a send for Approval and sends only once the Owner allows it", async () => {
 		const { google, runtime } = await openMuse([
-			{ toolCalls: [{ name: "approved_send", arguments: { draftId: "draft-1" } }] },
+			{ toolCalls: [{ name: "gmail__send_message", arguments: { draftId: "draft-1" } }] },
 			{ text: "送信しました。" },
 		]);
 
@@ -97,17 +97,67 @@ describe("Muse over pi-durable", () => {
 
 		expect(names).toContain("gmail__search_threads");
 		expect(names).toContain("calendar__list_events");
-		expect(names).not.toContain("gmail__send_message");
+		// Approval-gated actions are offered directly; the hook stops them.
+		expect(names).toContain("gmail__send_message");
 		expect(names).not.toContain("gmail__archive_thread");
 		await runtime.close();
 	});
 
-	it("keeps an unclassified MCP tool off the model but reachable from code", async () => {
+	it("does not register an unclassified MCP tool at all", async () => {
 		const { runtime } = await openMuse([{ text: "ok" }]);
 		const root = await runtime.root();
 		const agent = await root.agent(BACKGROUND_CONTEXT);
 
-		expect(agent.callable.map((tool) => tool.name)).toContain("gmail__archive_thread");
+		expect(agent.callable.map((tool) => tool.name)).not.toContain("gmail__archive_thread");
+		await runtime.close();
+	});
+});
+
+describe("calendar invitations", () => {
+	it("shows an attendee invitation in pending() and runs it after approval", async () => {
+		const { google, runtime } = await openMuse([
+			{
+				toolCalls: [
+					{
+						name: "calendar__create_event",
+						arguments: {
+							summary: "Aiko と打ち合わせ",
+							start: "2026-12-14T10:00:00+09:00",
+							end: "2026-12-14T11:00:00+09:00",
+							attendeeEmails: ["aiko@example.com"],
+						},
+					},
+				],
+			},
+			{ text: "承認を待っています。" },
+		]);
+
+		const submission = await runtime.say("予定を作って", { steer: true });
+		const approval = await waitFor(async () => (await runtime.pending())[0]);
+		expect(approval.tool).toBe("calendar__create_event");
+		expect(google.events.some((event) => event.summary === "Aiko と打ち合わせ")).toBe(false);
+
+		await runtime.approve(approval.taskId, true);
+		await submission.wait(BACKGROUND_CONTEXT);
+		expect(google.events.some((event) => event.summary === "Aiko と打ち合わせ")).toBe(true);
+		await runtime.close();
+	});
+});
+
+describe("the kill switch", () => {
+	it("cancels a parked Approval and blocks later tool calls", async () => {
+		const { google, runtime } = await openMuse([
+			{ toolCalls: [{ name: "gmail__send_message", arguments: { draftId: "draft-1" } }] },
+			{ text: "止まりました。" },
+		]);
+		const submission = await runtime.say("送って", { steer: true });
+		await waitFor(async () => (await runtime.pending())[0]);
+		await runtime.halt("メンテナンス中");
+		const settled = await submission.wait(BACKGROUND_CONTEXT);
+		expect(settled.status).toBe("unanswered");
+		expect(settled.status === "unanswered" ? settled.reason : "").toBe("aborted");
+		expect(await runtime.pending()).toEqual([]);
+		expect(google.sent).toHaveLength(0);
 		await runtime.close();
 	});
 });

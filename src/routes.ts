@@ -137,6 +137,27 @@ export async function handleRequest(
 		return json({ result });
 	}
 
+	if (url.pathname === "/api/compact" && request.method === "POST") {
+		const parsed = await readJson(request);
+		if (!parsed.ok) return json({ error: "invalid JSON" }, 400);
+		const instructions = asRecord(parsed.body)?.instructions;
+		const result = await runtime.compact(
+			typeof instructions === "string" && instructions.trim() ? instructions : undefined,
+		);
+		return json(result);
+	}
+
+	if (url.pathname === "/api/handoff" && request.method === "POST") {
+		const parsed = await readJson(request);
+		if (!parsed.ok) return json({ error: "invalid JSON" }, 400);
+		const note = asRecord(parsed.body)?.note;
+		if (typeof note !== "string" || !note.trim()) {
+			return json({ error: "note is required" }, 400);
+		}
+		await runtime.handoff(note.trim());
+		return json({ reset: true });
+	}
+
 	if (url.pathname === "/api/halt" && request.method === "POST") {
 		const parsed = await readJson(request);
 		const reason = parsed.ok ? asRecord(parsed.body)?.reason : undefined;

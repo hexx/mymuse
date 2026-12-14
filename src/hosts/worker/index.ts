@@ -6,14 +6,16 @@ import { Lifecycle } from "agents/lifecycle";
 import { MCPClientManager } from "agents/mcp/client";
 import { createAI } from "agents/models/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { resolveConfig } from "../../core/config.ts";
+import { resolveConfig, type MuseConfig } from "../../core/config.ts";
 import { assertGoogleMcpUrl } from "../../core/mcp/origins.ts";
-import type { Motion } from "../../core/motions.ts";
+import { motionsAt } from "../../core/motions.ts";
 import { createMuseRegistry } from "../../core/registry.ts";
-import { MuseRuntime } from "../../core/runtime.ts";
+import { MuseRuntime, museHarnessSettings } from "../../core/runtime.ts";
+import { emitTrace, traceReportEvent } from "../../core/trace.ts";
 import { handleRequest, type RouteOptions } from "../../routes.ts";
 import { GoogleOAuthProvider } from "./google-provider.ts";
 import { settledSources } from "./mcp.ts";
+import { DurableTrace } from "./trace.ts";
 
 export interface Env {
 	AI: Ai;
@@ -29,13 +31,6 @@ export interface Env {
 	GOOGLE_REFRESH_TOKEN: string;
 }
 
-/** The schedules this Worker declares, and the Motion each one runs. */
-const CRON_MOTIONS: Record<string, Motion> = {
-	"0 22 * * *": "digest", // 07:00 Asia/Tokyo
-	"0 8 * * *": "sweep", // 17:00 Asia/Tokyo
-	"30 14 * * *": "dreaming", // 23:30 Asia/Tokyo
-};
-
 /**
  * Muse on Cloudflare: `PiHarness` owns the durable session in this object's
  * SQLite, `MCPClientManager` owns the Google connections and their OAuth, and
@@ -43,18 +38,34 @@ const CRON_MOTIONS: Record<string, Motion> = {
  * one the Node host runs.
  */
 export class Muse extends DurableObject<Env> {
-	readonly #config = resolveConfig(
-		this.env.MYMUSE_CONFIG ? (JSON.parse(this.env.MYMUSE_CONFIG) as unknown) : {},
-	);
-	readonly #ai = createAI({ binding: this.env.AI });
+	readonly #config: MuseConfig;
+	readonly #ai: ReturnType<typeof createAI>;
 	readonly #mcp: MCPClientManager;
 	readonly #harness: PiHarness;
 	readonly #callbackUrl: string;
+	readonly #trace: DurableTrace;
 	readonly lifecycle: Lifecycle;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
+		this.#ai = createAI({ binding: env.AI });
+		const configured = resolveConfig(
+			this.env.MYMUSE_CONFIG ? (JSON.parse(this.env.MYMUSE_CONFIG) as unknown) : {},
+		);
+		// The Worker only registers the Workers AI provider. Normalize the model
+		// ref to the model this binding actually produced, or `root()` would ask
+		// for a provider the harness does not have.
+		const defaultModel = this.#ai(configured.model.id);
+		this.#config = {
+			...configured,
+			model: {
+				...configured.model,
+				provider: defaultModel.provider,
+				id: defaultModel.id,
+			},
+		};
 		this.#callbackUrl = `${(env.MYMUSE_CALLBACK ?? "https://muse.invalid").replace(/\/$/, "")}/oauth/callback`;
+		this.#trace = new DurableTrace(this.ctx.storage);
 
 		this.#mcp = new MCPClientManager("mymuse", "0.1.0", {
 			createAuthProvider: () =>
@@ -73,11 +84,24 @@ export class Muse extends DurableObject<Env> {
 				const models = createModels();
 				models.setProvider(this.#ai.provider);
 				const sources = await settledSources(this.#mcp, await this.#connectGoogle());
-				const registry = await createMuseRegistry(this.#config, sources);
-				return Harness.open(storage, instrument({ models, registry }), context);
+				const registry = await createMuseRegistry(this.#config, sources, [], {
+					onTrace: (event) => this.#trace.emit(event),
+				});
+				return Harness.open(
+					storage,
+					instrument({
+						models,
+						registry,
+						settings: museHarnessSettings(),
+						onReport: (report) => {
+							void emitTrace((event) => this.#trace.emit(event), traceReportEvent(report));
+						},
+					}),
+					context,
+				);
 			},
 			defaults: {
-				model: this.#ai(this.#config.model.id),
+				model: defaultModel,
 				thinkingLevel: this.#config.model.thinkingLevel,
 			},
 		});
@@ -135,6 +159,7 @@ export class Muse extends DurableObject<Env> {
 			await this.#harness.pi(),
 			this.#config,
 			BACKGROUND_CONTEXT,
+			{ onTrace: (event) => this.#trace.emit(event) },
 		);
 		const options: RouteOptions = this.env.MYMUSE_TOKEN
 			? { token: this.env.MYMUSE_TOKEN }
@@ -148,26 +173,36 @@ export default {
 		return env.Muse.getByName("owner").fetch(request);
 	},
 
-	/** The developer schedules; each object wakes for its own motions. */
+	/** Match the scheduled wall clock to the configured Motion; cron expressions stay in wrangler.jsonc. */
 	async scheduled(controller: ScheduledController, env: Env): Promise<void> {
-		const motion = CRON_MOTIONS[controller.cron];
-		if (!motion) return;
-		if (!env.MYMUSE_TOKEN) {
-			console.error(`[muse] MYMUSE_TOKEN が未設定のため ${motion} を起動できません。`);
+		const config = resolveConfig(
+			env.MYMUSE_CONFIG ? (JSON.parse(env.MYMUSE_CONFIG) as unknown) : {},
+		);
+		const motions = motionsAt(config, controller.scheduledTime);
+		if (motions.length === 0) {
+			console.error(
+				`[muse] 予定時刻 ${new Date(controller.scheduledTime).toISOString()} は MYMUSE_CONFIG.schedule (${config.timezone}) のどの Motion とも一致しません。wrangler.jsonc の cron と schedule を合わせてください。`,
+			);
 			return;
 		}
-		const response = await env.Muse.getByName("owner").fetch(
-			new Request("https://muse.invalid/api/motion", {
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-					authorization: `Bearer ${env.MYMUSE_TOKEN}`,
-				},
-				body: JSON.stringify({ motion }),
-			}),
-		);
-		if (!response.ok) {
-			console.error(`[muse] ${motion} を起動できませんでした: ${response.status}`);
+		if (!env.MYMUSE_TOKEN) {
+			console.error(`[muse] MYMUSE_TOKEN が未設定のため ${motions.join(", ")} を起動できません。`);
+			return;
+		}
+		for (const motion of motions) {
+			const response = await env.Muse.getByName("owner").fetch(
+				new Request("https://muse.invalid/api/motion", {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						authorization: `Bearer ${env.MYMUSE_TOKEN}`,
+					},
+					body: JSON.stringify({ motion }),
+				}),
+			);
+			if (!response.ok) {
+				console.error(`[muse] ${motion} を起動できませんでした: ${response.status}`);
+			}
 		}
 	},
 };

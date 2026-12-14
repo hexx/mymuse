@@ -9,7 +9,7 @@ import { resolveConfig } from "../../src/core/config.ts";
 import { MuseRuntime } from "../../src/core/runtime.ts";
 import { projectTranscript } from "../../src/core/view.ts";
 import { scriptedModel } from "../../src/testing/scripted-model.ts";
-import { FakeGoogle, defaultFixtures } from "../fake-google.ts";
+import { FakeGoogle, defaultFixtures } from "../../src/testing/fake-google.ts";
 
 const CHILD = resolve(import.meta.dirname, "child.ts");
 const TSX = resolve(process.cwd(), "node_modules/.bin/tsx");
