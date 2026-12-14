@@ -40,6 +40,10 @@ _Avoid_: reply, response, outgoing mail
 A decision only the Owner can make, required before Muse takes an action that cannot be undone.
 _Avoid_: confirmation, consent, sign-off
 
+**Halt**:
+The Owner's order that Muse stop acting, which takes effect before the next action and lasts until the Owner lifts it.
+_Avoid_: pause, stop, kill switch
+
 **Memory**:
 What Muse carries from one run to the next. It has two scopes: Owner memory (this person's preferences) and Muse memory (what Muse has learned about doing the work).
 _Avoid_: context, history, state

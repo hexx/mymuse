@@ -9,3 +9,4 @@ Pi runs `beforeTool` before every tool call, including calls the model makes and
 - Approval is a `beforeTool` park (`sleep` on an `approvals.decision` signal) keyed by the arguments it saw, rather than logic inside each dangerous tool.
 - A tool that needs to be permitted in some contexts and blocked in others encodes that in the hook's allowlist, not in `callers`.
 - The hook rereads its documents on every wake, so halting or changing the budget takes effect on the next call without a redeploy.
+- Which tools the model may see is a hand-maintained classification that fails closed: a tool nobody classified is hidden from the model *and* gated behind an Approval, and replay safety comes from our own read-only list rather than from the server's `readOnlyHint`.

@@ -9,4 +9,4 @@ An always-on agent reads untrusted input — every inbound email is attacker-con
 - `send_message`, `reply`, `forward`, `delete_event`, `update_event`, `respond_to_event`, and the sensitive-label tools are registered but never offered to the model, so only code can reach them.
 - Creating an event is offered to the model, but the gate takes over as soon as the arguments carry attendees: an invitation reaches a person.
 - An opted-in send parks the tool call on a signal and resumes when the Owner approves; the Approval is recorded in the Trace either way.
-- Google's own form elicitation can still block an approved call. Muse surfaces it to the Owner instead of auto-accepting it.
+- Google's own form elicitation can still block an approved call. Muse does not answer it: the call fails rather than being auto-accepted, and the Owner is told that it did.

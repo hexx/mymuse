@@ -35,7 +35,7 @@ Durable Object host is where "always-on" is real.
 | `send_message`, `reply`, `forward`, `delete_event`, `update_event`, `respond_to_event` are never offered to the model | the exposure table, same file |
 | Creating a calendar event is allowed, but inviting attendees needs an Approval | the same hook, via `invitesOthers()` |
 | Halting, and the daily tool-call budget | the same hook, read from documents on every call |
-| Google's own form elicitation is never auto-accepted | the approval gate answers it as "not approved" |
+| Google's own form elicitation is never auto-accepted | not implemented at all: the client declares no elicitation support, so such a call fails rather than being answered |
 
 Governance is one hook rather than per-tool checks —
 [ADR-0006](./docs/adr/0006-one-policy-hook.md) — because MCP tools arrive at
@@ -103,7 +103,7 @@ self-report alone — the drafts in Gmail are the evidence.
 ## Verification
 
 ```bash
-npm test          # 37 tests, including a real process crash
+npm test          # 43 tests, including a real process crash
 npm run typecheck
 npm run worker:check   # wrangler deploy --dry-run
 ```
@@ -142,4 +142,4 @@ the Worker cannot reschedule itself from a JSON file.
   three lenses, and what building this actually required.
 - [`GLOSSARY.md`](./GLOSSARY.md) — the words this project uses, and the ones it
   refuses to use.
-- [`docs/adr/`](./docs/adr) — seven decisions worth not re-litigating.
+- [`docs/adr/`](./docs/adr) — eight decisions worth not re-litigating.
