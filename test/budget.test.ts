@@ -5,7 +5,7 @@ import { resolveConfig } from "../src/core/config.ts";
 import { BudgetDoc } from "../src/core/documents.ts";
 import { MuseRuntime } from "../src/core/runtime.ts";
 import { scriptedModel } from "../src/testing/scripted-model.ts";
-import { defaultFixtures, FakeGoogle } from "./fake-google.ts";
+import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
 
 function config(dailyToolCalls: number) {
 	return resolveConfig({
@@ -62,13 +62,13 @@ describe("the daily tool budget", () => {
 	it("charges an approved call once, and does not block it on the way back", async () => {
 		const google = new FakeGoogle(defaultFixtures());
 		const scripted = scriptedModel([
-			{ toolCalls: [{ name: "approved_send", arguments: { draftId: "draft-1" } }] },
+			{ toolCalls: [{ name: "gmail__send_message", arguments: { draftId: "draft-1" } }] },
 			{ text: "送信しました。" },
 		]);
-		// Exactly two slots: approved_send plus the nested send_message. A second
-		// charge on the wake would exceed the cap and block an approved call.
+		// One slot for the gated call. A second charge on the wake would exceed
+		// the cap and block an approved call.
 		const runtime = await MuseRuntime.open({
-			config: config(2),
+			config: config(1),
 			models: scripted.models,
 			storage: new MemoryStorage(),
 			sources: [google],
@@ -84,7 +84,7 @@ describe("the daily tool budget", () => {
 		expect(google.sent).toHaveLength(1);
 		const root = await runtime.root();
 		const budget = await runtime.harness.snapshot(BudgetDoc, root.id, BACKGROUND_CONTEXT);
-		expect(budget?.calls).toBe(2);
+		expect(budget?.calls).toBe(1);
 		await runtime.close();
 	});
 

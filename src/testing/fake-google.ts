@@ -1,6 +1,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import type { McpCallResult, McpToolInfo, ToolSource } from "../src/core/mcp/contract.ts";
+import type { McpCallResult, McpToolInfo, ToolSource } from "../core/mcp/contract.ts";
 
 export type FakeThread = {
 	id: string;
@@ -77,6 +77,15 @@ export class FakeGoogle implements ToolSource {
 				type: "object",
 				properties: { calendarId: { type: "string" }, startTime: { type: "string" } },
 			}),
+			tool("calendar", "create_event", false, {
+				type: "object",
+				properties: {
+					summary: { type: "string" },
+					start: { type: "string" },
+					end: { type: "string" },
+					attendeeEmails: { type: "array", items: { type: "string" } },
+				},
+			}),
 			tool("calendar", "delete_event", false, {
 				type: "object",
 				properties: { eventId: { type: "string" } },
@@ -132,6 +141,21 @@ export class FakeGoogle implements ToolSource {
 			}
 			case "list_events":
 				return text({ events: this.events });
+			case "create_event": {
+				const id = `event-${this.events.length + 1}`;
+				const attendees = Array.isArray(args.attendeeEmails)
+					? args.attendeeEmails.map(String)
+					: Array.isArray(args.attendees)
+						? args.attendees.map(String)
+						: [];
+				this.events.push({
+					id,
+					summary: String(args.summary ?? ""),
+					start: String(args.start ?? ""),
+					attendees,
+				});
+				return text({ eventId: id });
+			}
 			case "delete_event":
 				this.events = this.events.filter((event) => event.id !== args.eventId);
 				return text({ deleted: true });

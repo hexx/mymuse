@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { DEFAULT_CONFIG, resolveConfig } from "../../core/config.ts";
 import type { Motion } from "../../core/motions.ts";
+import type { TraceEvent } from "../../core/trace.ts";
 import { CONFIG_PATH, loadConfig } from "./config-file.ts";
 import { GoogleAuth, credentialsFromEnv, login } from "./auth/google.ts";
 import { DATA_DIR, TOKENS_PATH, openNodeRuntime } from "./runtime.ts";
@@ -144,12 +145,58 @@ async function main(): Promise<void> {
 			console.log(JSON.stringify(await api("/api/approve", { taskId, allow })));
 			return;
 		}
+		case "compact": {
+			const instructions = rest.join(" ") || undefined;
+			console.log(JSON.stringify(await api("/api/compact", { instructions })));
+			return;
+		}
+		case "handoff": {
+			const note = rest.join(" ");
+			if (!note) throw new Error("使い方: mymuse handoff <note>");
+			console.log(JSON.stringify(await api("/api/handoff", { note })));
+			return;
+		}
 		case "halt": {
 			console.log(JSON.stringify(await api("/api/halt", { reason: rest.join(" ") || undefined })));
 			return;
 		}
 		case "resume": {
 			console.log(JSON.stringify(await api("/api/resume", {})));
+			return;
+		}
+		case "kpi": {
+			const path = resolve(DATA_DIR, "trace.jsonl");
+			const text = await readFile(path, "utf8").catch(() => "");
+			const values = text
+				.trim()
+				.split("\n")
+				.filter(Boolean)
+				.flatMap((line) => {
+					try {
+						const event = JSON.parse(line) as TraceEvent;
+						return event.kind === "kpi" && event.metric === "unanswered_threads"
+							? [event.value]
+							: [];
+					} catch {
+						return [];
+					}
+				});
+			if (values.length === 0) {
+				console.log("まだ KPI の記録がありません。digest か sweep を実行してください。");
+				return;
+			}
+			console.log(
+				JSON.stringify(
+					{
+						samples: values.length,
+						latest: values[values.length - 1],
+						min: Math.min(...values),
+						max: Math.max(...values),
+					},
+					null,
+					2,
+				),
+			);
 			return;
 		}
 		case "trace": {
@@ -172,9 +219,12 @@ async function main(): Promise<void> {
 					"  say <text>            指示を送る",
 					"  motion <name>         digest / sweep / briefing / dreaming を実行する",
 					"  approve <taskId>      承認する（--deny で拒否）",
+					"  compact [instructions] 会話を要約して圧縮する",
+					"  handoff <note>        会話を新しく始め、引き継ぎメモを渡す",
 					"  halt [reason]         全ツール呼び出しを止める",
 					"  resume                再開する",
 					"  trace [n]             直近のトレースを表示する",
+					"  kpi                  未返信スレッド KPI の記録を集計する",
 				].join("\n"),
 			);
 	}

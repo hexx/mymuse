@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
-import { exposureFor, invitesOthers, isOwnerOnly, requiresApproval } from "../src/core/mcp/exposure.ts";
+import { exposureFor, invitesOthers, isOwnerOnly, isRegistrableTool, requiresApproval, needsApproval } from "../src/core/mcp/exposure.ts";
 import type { McpToolInfo } from "../src/core/mcp/contract.ts";
 
 const config = resolveConfig({ owner: { name: "Hexx", email: "owner@example.com" } });
@@ -23,22 +23,28 @@ describe("tool exposure", () => {
 		expect(exposureFor(tool("calendar", "create_event", false)).offeredToModel).toBe(true);
 	});
 
-	it("hides every action that leaves the account or destroys something", () => {
-		for (const name of ["send_message", "reply", "forward", "trash_thread", "apply_sensitive_message_label"]) {
+	it("offers approval-gated actions directly and hides the rest", () => {
+		for (const name of ["send_message", "reply", "forward"]) {
+			const exposure = exposureFor(tool("gmail", name, false));
+			expect(exposure.offeredToModel, name).toBe(true);
+			expect(exposure.requiresApproval, name).toBe(true);
+		}
+		for (const name of ["trash_thread", "apply_sensitive_message_label"]) {
 			const exposure = exposureFor(tool("gmail", name, false));
 			expect(exposure.offeredToModel, name).toBe(false);
-			expect(exposure.requiresApproval || !exposure.deferred, name).toBe(true);
+			expect(exposure.requiresApproval, name).toBe(true);
 		}
-		expect(exposureFor(tool("calendar", "delete_event", false)).offeredToModel).toBe(false);
+		expect(exposureFor(tool("calendar", "delete_event", false)).offeredToModel).toBe(true);
 	});
 
-	it("keeps a tool nobody classified reachable, deferred, unoffered, and gated", () => {
-		const exposure = exposureFor(tool("gmail", "brand_new_tool", false));
+	it("does not register a tool nobody classified", () => {
+		const info = tool("gmail", "brand_new_tool", false);
+		const exposure = exposureFor(info);
 		expect(exposure.offeredToModel).toBe(false);
-		expect(exposure.deferred).toBe(true);
 		expect(exposure.replay).toBe("unsafe");
 		// Hiding it from the model must not leave a code path that skips the gate.
 		expect(exposure.requiresApproval).toBe(true);
+		expect(isRegistrableTool(info, exposure)).toBe(false);
 	});
 
 	it("marks reads replay-safe and writes replay-unsafe", () => {
@@ -65,6 +71,16 @@ describe("tool exposure", () => {
 				arguments: { attendeeEmails: ["aiko@example.com"] },
 			}),
 		).toBe(true);
+	});
+
+	it("gates a calendar invite through the same predicate pending() uses", () => {
+		expect(
+			needsApproval({
+				name: "calendar__create_event",
+				arguments: { attendeeEmails: ["aiko@example.com"] },
+			}),
+		).toBe(true);
+		expect(needsApproval({ name: "calendar__create_event", arguments: {} })).toBe(false);
 	});
 
 	it("fails closed for an unclassified MCP tool", () => {

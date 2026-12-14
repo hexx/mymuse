@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Muse — a persistent personal agent for Gmail and Google Calendar, built on Pi Durable.",
+  "description": "Muse \u2014 a persistent personal agent for Gmail and Google Calendar, built on Pi Durable.",
   "engines": {
     "node": ">=22.19.0"
   },
@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "worker:dev": "wrangler dev",
-    "worker:check": "wrangler deploy --dry-run --outdir .wrangler/dist"
+    "worker:check": "wrangler deploy --dry-run --outdir .wrangler/dist",
+    "eval": "tsx src/evals/cli.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "1.9.1",

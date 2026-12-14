@@ -5,7 +5,7 @@ import { resolveConfig } from "../src/core/config.ts";
 import { MuseRuntime } from "../src/core/runtime.ts";
 import { scriptedModel, type ScriptedTurn } from "../src/testing/scripted-model.ts";
 import { startServer } from "../src/hosts/node/server.ts";
-import { defaultFixtures, FakeGoogle } from "./fake-google.ts";
+import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
 
 const OWNER = "owner@example.com";
 let close: (() => Promise<void>) | undefined;

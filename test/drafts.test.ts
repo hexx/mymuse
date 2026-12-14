@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
 import { MuseRuntime } from "../src/core/runtime.ts";
 import { scriptedModel } from "../src/testing/scripted-model.ts";
-import { defaultFixtures, FakeGoogle } from "./fake-google.ts";
+import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
 
 async function sweep(draftsPerSweep: number) {
 	const google = new FakeGoogle(defaultFixtures());
