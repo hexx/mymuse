@@ -6,8 +6,7 @@ export type MuseConfig = {
 	owner: { name: string; email: string };
 	timezone: string;
 	model: {
-		/** A pi-ai provider id the host registered, such as `openai`. */
-		provider: string;
+		/** A Workers AI model id. The host binds the provider. */
 		id: string;
 		thinkingLevel: ThinkingLevel;
 	};
@@ -22,7 +21,7 @@ export type MuseConfig = {
 export const DEFAULT_CONFIG: MuseConfig = {
 	owner: { name: "Owner", email: "owner@example.com" },
 	timezone: "Asia/Tokyo",
-	model: { provider: "openai", id: "gpt-5.4-mini", thinkingLevel: "low" },
+	model: { id: "gpt-5.4-mini", thinkingLevel: "low" },
 	mcp: {
 		gmail: "https://gmailmcp.googleapis.com/mcp/v1",
 		calendar: "https://calendarmcp.googleapis.com/mcp/v1",
@@ -85,8 +84,8 @@ function validate(config: MuseConfig): MuseConfig {
 			problems.push(`limits.${key}: 1以上の整数にしてください（${String(value)}）`);
 		}
 	}
-	if (!config.model.provider.trim() || !config.model.id.trim()) {
-		problems.push("model: provider と id の両方が必要です");
+	if (!config.model.id.trim()) {
+		problems.push("model: id が必要です");
 	}
 	for (const [key, url] of Object.entries(config.mcp)) {
 		try {
@@ -116,78 +115,4 @@ export function todayIn(timezone: string, now: number = Date.now()): string {
 		month: "2-digit",
 		day: "2-digit",
 	}).format(new Date(now));
-}
-
-/** The next wall-clock time `hhmm` in `timezone`, as epoch milliseconds. */
-export function nextOccurrence(timezone: string, hhmm: string, now: number = Date.now()): number {
-	const [hour, minute] = hhmm.split(":").map(Number);
-	const today = partsIn(timezone, now);
-	const target = zonedEpoch(timezone, today.year, today.month, today.day, hour ?? 7, minute ?? 0);
-	if (target > now) return target;
-
-	// Tomorrow's calendar date, resolved through the zone again: adding 24 hours
-	// would drift by an hour across a DST change.
-	const tomorrow = new Date(Date.UTC(today.year, today.month - 1, today.day + 1));
-	return zonedEpoch(
-		timezone,
-		tomorrow.getUTCFullYear(),
-		tomorrow.getUTCMonth() + 1,
-		tomorrow.getUTCDate(),
-		hour ?? 7,
-		minute ?? 0,
-	);
-}
-
-function partsIn(timezone: string, now: number) {
-	const format = new Intl.DateTimeFormat("en-CA", {
-		timeZone: timezone,
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-		hour: "2-digit",
-		minute: "2-digit",
-		hourCycle: "h23",
-	});
-	const values: Record<string, number> = {};
-	for (const part of format.formatToParts(new Date(now))) {
-		if (part.type !== "literal") values[part.type] = Number(part.value);
-	}
-	return {
-		year: values.year ?? 1970,
-		month: values.month ?? 1,
-		day: values.day ?? 1,
-		hour: values.hour ?? 0,
-		minute: values.minute ?? 0,
-	};
-}
-
-/** The epoch time a wall clock in `timezone` names, by correcting a UTC guess with the zone's offset there. */
-function zonedEpoch(
-	timezone: string,
-	year: number,
-	month: number,
-	day: number,
-	hour: number,
-	minute: number,
-): number {
-	const guess = Date.UTC(year, month - 1, day, hour, minute);
-	const seen = partsIn(timezone, guess);
-	const asUtc = Date.UTC(seen.year, seen.month - 1, seen.day, seen.hour, seen.minute);
-	const offset = asUtc - guess;
-	const first = guess - offset;
-	const check = partsIn(timezone, first);
-	const corrected = Date.UTC(
-		check.year,
-		check.month - 1,
-		check.day,
-		check.hour,
-		check.minute,
-	);
-	const resolved = first + (guess - corrected);
-	// A wall clock inside a spring-forward gap does not exist. Resolve it to the
-	// first instant after the gap, which is the requested time plus the shift.
-	const roundTrip = partsIn(timezone, resolved);
-	return roundTrip.hour === hour && roundTrip.minute === minute
-		? resolved
-		: resolved + 60 * 60 * 1000;
 }

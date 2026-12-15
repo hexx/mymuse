@@ -78,7 +78,7 @@ describe("eval suite", () => {
 	it("scores trajectory expectations with a scripted model", async () => {
 		const config = resolveConfig({
 			owner: { name: "Hexx", email: OWNER },
-			model: { provider: "scripted", id: "scripted-turn" },
+			model: { id: "scripted-turn" },
 		});
 		const { passed, results } = await runEvalSuite({
 			config,

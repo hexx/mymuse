@@ -30,7 +30,7 @@ const scripted = scriptedModel([
 const runtime = await MuseRuntime.open({
 	config: resolveConfig({
 		owner: { name: "Hexx", email: "owner@example.com" },
-		model: { provider: "scripted", id: "scripted-turn" },
+		model: { id: "scripted-turn" },
 	}),
 	models: scripted.models,
 	storage: await openNodeSqliteStorage(dbPath),

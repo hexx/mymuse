@@ -1,5 +1,5 @@
 /**
- * The dashboard, as one string so both hosts can serve it without a bundler or
+ * The dashboard, as one string so the Worker can serve it without a bundler or
  * an asset binding. It talks to `/api/*` and stores the Owner's bearer token in
  * `localStorage`; nothing else leaves the page.
  */

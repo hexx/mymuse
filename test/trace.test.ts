@@ -1,21 +1,11 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { MemoryStorage } from "@earendil-works/pi-durable";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
 import { MuseRuntime } from "../src/core/runtime.ts";
 import type { TraceEvent } from "../src/core/trace.ts";
-import { JsonlTrace } from "../src/hosts/node/trace.ts";
 import { scriptedModel, type ScriptedTurn } from "../src/testing/scripted-model.ts";
 import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
-
-let dir: string | undefined;
-afterEach(async () => {
-	if (dir) await rm(dir, { recursive: true, force: true });
-	dir = undefined;
-});
 
 async function openMuse(turns: ScriptedTurn[], sink?: (event: TraceEvent) => void | Promise<void>) {
 	const google = new FakeGoogle(defaultFixtures());
@@ -23,7 +13,7 @@ async function openMuse(turns: ScriptedTurn[], sink?: (event: TraceEvent) => voi
 	const runtime = await MuseRuntime.open({
 		config: resolveConfig({
 			owner: { name: "Hexx", email: "owner@example.com" },
-			model: { provider: "scripted", id: "scripted-turn" },
+			model: { id: "scripted-turn" },
 		}),
 		models: scripted.models,
 		storage: new MemoryStorage(),
@@ -104,19 +94,6 @@ describe("structured traces", () => {
 		await runtime.close();
 	});
 
-	it("writes serialized JSONL through JsonlTrace", async () => {
-		dir = await mkdtemp(join(tmpdir(), "mymuse-trace-"));
-		const path = join(dir, "trace.jsonl");
-		const trace = new JsonlTrace(path);
-		await Promise.all([
-			trace.emit({ at: 1, kind: "run.submitted", inputKind: "app.followup", submissionId: "1" }),
-			trace.emit({ at: 2, kind: "kpi", metric: "unanswered_threads", value: 3, tool: "gmail__search_threads" }),
-		]);
-		await trace.flush();
-		const lines = (await readFile(path, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as TraceEvent);
-		expect(lines).toHaveLength(2);
-		expect(lines[1]).toMatchObject({ kind: "kpi", value: 3 });
-	});
 });
 
 async function waitFor<T>(probe: () => Promise<T | undefined>, timeoutMs = 3000): Promise<T> {

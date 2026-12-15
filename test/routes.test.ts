@@ -1,0 +1,142 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { MemoryStorage } from "@earendil-works/pi-durable";
+import { afterEach, describe, expect, it } from "vitest";
+import { resolveConfig } from "../src/core/config.ts";
+import { MuseRuntime } from "../src/core/runtime.ts";
+import { handleRequest } from "../src/routes.ts";
+import { scriptedModel, type ScriptedTurn } from "../src/testing/scripted-model.ts";
+import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
+
+const OWNER = "owner@example.com";
+const TOKEN = "s3cret";
+let close: (() => Promise<void>) | undefined;
+
+afterEach(async () => {
+	await close?.();
+	close = undefined;
+});
+
+async function boot(turns: ScriptedTurn[]) {
+	const google = new FakeGoogle(defaultFixtures());
+	const scripted = scriptedModel(turns);
+	const runtime = await MuseRuntime.open({
+		config: resolveConfig({
+			owner: { name: "Hexx", email: OWNER },
+			model: { id: "scripted-turn" },
+		}),
+		models: scripted.models,
+		storage: new MemoryStorage(),
+		sources: [google],
+		context: BACKGROUND_CONTEXT,
+	});
+	close = async () => {
+		await runtime.close();
+	};
+	return { runtime, google };
+}
+
+function call(
+	runtime: MuseRuntime,
+	path: string,
+	init: RequestInit = {},
+	authorization: string | null = `Bearer ${TOKEN}`,
+): Promise<Response> {
+	const headers = new Headers(init.headers);
+	headers.set("host", "muse.invalid");
+	if (authorization) headers.set("authorization", authorization);
+	return handleRequest(new Request(`https://muse.invalid${path}`, { ...init, headers }), runtime, {
+		token: TOKEN,
+	});
+}
+
+describe("the Owner's HTTP surface", () => {
+	it("serves the dashboard and a health check without a token, and refuses the API", async () => {
+		const { runtime } = await boot([{ text: "ok" }]);
+		expect((await call(runtime, "/", {}, null)).status).toBe(200);
+		expect((await call(runtime, "/api/health", {}, null)).status).toBe(200);
+		const page = await (await call(runtime, "/", {}, null)).text();
+		expect(page).toContain("Muse");
+		expect(page).toContain("/api/status");
+
+		expect((await call(runtime, "/api/status", {}, null)).status).toBe(401);
+		expect((await call(runtime, "/api/status", {}, "Bearer wrong")).status).toBe(401);
+		expect((await call(runtime, "/api/status")).status).toBe(200);
+	});
+
+	it("runs a Motion and shows it in the transcript", async () => {
+		const { runtime, google } = await boot([
+			{ toolCalls: [{ name: "gmail__search_threads", arguments: { query: "in:inbox" } }] },
+			{ toolCalls: [{ name: "send_digest", arguments: { subject: "[Muse] 今日のダイジェスト", body: "1件あります" } }] },
+			{ text: "送りました。" },
+		]);
+
+		const accepted = await call(runtime, "/api/motion", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ motion: "digest" }),
+		});
+		expect(accepted.status).toBe(202);
+
+		const lines = await waitForLines(runtime);
+		expect(google.sent).toHaveLength(1);
+		expect(lines.some((line) => line.text.includes("送りました"))).toBe(true);
+		expect(lines.some((line) => line.role === "system" && line.kind === "app.motion.digest")).toBe(true);
+	});
+
+	it("halts on request and refuses every tool call afterwards", async () => {
+		const { runtime, google } = await boot([
+			{ toolCalls: [{ name: "gmail__search_threads", arguments: { query: "in:inbox" } }] },
+			{ text: "止まっています。" },
+		]);
+
+		await call(runtime, "/api/halt", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ reason: "テスト" }),
+		});
+		const status = (await (await call(runtime, "/api/status")).json()) as { halted: boolean };
+		expect(status.halted).toBe(true);
+
+		await call(runtime, "/api/motion", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ motion: "sweep" }),
+		});
+		await waitForLines(runtime);
+		expect(google.calls).toHaveLength(0);
+	});
+
+	it("refuses a cross-origin or non-JSON write", async () => {
+		const { runtime } = await boot([{ text: "ok" }]);
+		const crossOrigin = await call(runtime, "/api/halt", {
+			method: "POST",
+			headers: { "content-type": "application/json", origin: "https://evil.example" },
+			body: JSON.stringify({ reason: "csrf" }),
+		});
+		expect(crossOrigin.status).toBe(403);
+
+		const simpleType = await call(runtime, "/api/halt", {
+			method: "POST",
+			headers: { "content-type": "text/plain" },
+			body: JSON.stringify({ reason: "csrf" }),
+		});
+		expect(simpleType.status).toBe(415);
+
+		const status = (await (await call(runtime, "/api/status")).json()) as { halted: boolean };
+		expect(status.halted).toBe(false);
+	});
+});
+
+type Line = { role: string; kind: string; text: string };
+
+async function waitForLines(runtime: MuseRuntime, timeoutMs = 4000): Promise<Line[]> {
+	const deadline = Date.now() + timeoutMs;
+	for (;;) {
+		const body = (await (await call(runtime, "/api/transcript")).json()) as { lines: Line[] };
+		const assistant = body.lines.filter((line) => line.role === "muse");
+		const idle = (await (await call(runtime, "/api/status")).json()) as { busy: boolean };
+		if (!idle.busy && assistant.length > 0) return body.lines;
+		if (Date.now() > deadline) throw new Error("transcript never settled");
+		await new Promise((resolve) => setTimeout(resolve, 25));
+	}
+}

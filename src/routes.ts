@@ -5,13 +5,7 @@ import { DASHBOARD_HTML } from "./ui/dashboard.ts";
 
 export type RouteOptions = {
 	/** The bearer token every API route requires. */
-	readonly token?: string;
-	/**
-	 * Allow unauthenticated API calls. Only a host bound to loopback may set it,
-	 * and the Worker host never does: a public host without a token must refuse
-	 * to serve rather than expose the kill switch.
-	 */
-	readonly allowAnonymous?: boolean;
+	readonly token: string;
 };
 
 const MOTIONS = new Set<Motion>(["digest", "sweep", "briefing", "dreaming"]);
@@ -25,8 +19,7 @@ function json(value: unknown, status = 200): Response {
 
 /** Whether one request may use the API. Exported so a host can check before reading a body. */
 export function authorized(header: string | undefined, options: RouteOptions): boolean {
-	if (options.token) return header === `Bearer ${options.token}`;
-	return options.allowAnonymous === true;
+	return header === `Bearer ${options.token}`;
 }
 
 async function readJson(request: Request): Promise<{ ok: true; body: unknown } | { ok: false }> {
@@ -42,14 +35,13 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * The Owner's HTTP surface, shared by both hosts. Every route is the same on
- * Node and on a Durable Object, so there is one place where "who may halt Muse"
- * is decided.
+ * The Owner's HTTP surface. There is one place where "who may halt Muse" is
+ * decided, and the Worker host always calls it with a configured token.
  */
 export async function handleRequest(
 	request: Request,
 	runtime: MuseRuntime,
-	options: RouteOptions = {},
+	options: RouteOptions,
 ): Promise<Response> {
 	const url = new URL(request.url);
 

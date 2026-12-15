@@ -13,7 +13,7 @@ async function openMuse(turns: ScriptedTurn[], fixtures = defaultFixtures()) {
 	const scripted = scriptedModel(turns);
 	const config = resolveConfig({
 		owner: { name: "Hexx", email: OWNER },
-		model: { provider: "scripted", id: "scripted-turn" },
+		model: { id: "scripted-turn" },
 	});
 	const runtime = await MuseRuntime.open({
 		config,

@@ -20,7 +20,7 @@ describe("conversation compaction and handoff", () => {
 		const runtime = await MuseRuntime.open({
 			config: resolveConfig({
 				owner: { name: "Hexx", email: OWNER },
-				model: { provider: "scripted", id: "scripted-turn" },
+				model: { id: "scripted-turn" },
 			}),
 			models: scripted.models,
 			storage: new MemoryStorage(),
@@ -51,7 +51,7 @@ describe("conversation compaction and handoff", () => {
 		const runtime = await MuseRuntime.open({
 			config: resolveConfig({
 				owner: { name: "Hexx", email: OWNER },
-				model: { provider: "scripted", id: "scripted-turn" },
+				model: { id: "scripted-turn" },
 			}),
 			models: scripted.models,
 			storage: new MemoryStorage(),
