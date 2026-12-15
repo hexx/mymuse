@@ -8,3 +8,4 @@ mymuse.config.json
 .env
 .env.*
 !.env.example
+.dev.vars

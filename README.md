@@ -15,16 +15,17 @@ that are expensive to reverse live in [`docs/adr/`](./docs/adr).
 ## How it is put together
 
 ```
-src/core/            host-agnostic: persona, memory, policy, MCP bridge, motions
-src/hosts/node/      SQLite + OpenAI + MCP SDK + an HTTP server and CLI
+src/core/            persona, memory, policy, MCP bridge, motions
 src/hosts/worker/    Durable Object + PiHarness + Lifecycle + MCPClientManager
-src/routes.ts        the Owner's HTTP surface, identical on both hosts
+src/routes.ts        the Owner's HTTP surface
 src/ui/dashboard.ts  one static page, no build step
+scripts/google-auth.ts  one-time Google refresh-token minting
 ```
 
-One core, two hosts — [ADR-0001](./docs/adr/0001-two-hosts-one-core.md). The Node
-host is where durability is *observed* (it can be crashed on purpose); the
-Durable Object host is where "always-on" is real.
+Cloudflare is the only Host — [ADR-0012](./docs/adr/0012-cloudflare-is-the-only-host.md),
+superseding [ADR-0001](./docs/adr/0001-two-hosts-one-core.md). Durability is
+*observed* by a test harness that opens pi-durable's SQLite storage and kills the
+process inside a tool call; production runs in a Durable Object.
 
 ### What bounds Muse
 
@@ -43,43 +44,28 @@ Governance is one hook rather than per-tool checks —
 [ADR-0006](./docs/adr/0006-one-policy-hook.md) — because MCP tools arrive at
 runtime and cannot check themselves.
 
-## Quick start (Node)
+## Quick start
 
 ```bash
 npm install
-cp mymuse.config.example.json mymuse.config.json   # set owner.email
-export OPENAI_API_KEY=...
-
-npm run muse -- init      # writes mymuse.config.json if absent
-npm run muse -- auth      # Google OAuth on 127.0.0.1:8765
-npm run muse -- serve     # http://127.0.0.1:8787
+npm test
+npm run typecheck
+npm run worker:check   # wrangler deploy --dry-run
 ```
-
-Open <http://127.0.0.1:8787>. The dashboard shows the transcript, pending
-approvals, and four buttons for the Motions.
 
 Google credentials are a separate step: [`docs/google-oauth.md`](./docs/google-oauth.md).
+Deploy with the Worker secrets below. For local development, put the same secrets
+in `.dev.vars` and run `npm run worker:dev` (`wrangler dev`, port 8787).
 
-### Commands
+## Owner's surface
 
-```
-mymuse init                 write a seed config
-mymuse auth                 sign in to Google (loopback OAuth)
-mymuse serve [--port 8787]  run the agent and the dashboard
-mymuse status               status, usage, pending count
-mymuse pending              what is waiting for an Approval
-mymuse say "<text>"         tell Muse something now
-mymuse motion digest|sweep|briefing|dreaming
-mymuse approve <taskId> [--deny]
-mymuse compact [instructions]  summarize older transcript entries
-mymuse handoff <note>       start a new context with a handoff note
-mymuse halt [reason] | resume
-mymuse trace [n]            tail .mymuse/trace.jsonl
-mymuse kpi                  summarize the unanswered-thread KPI samples
-```
+The dashboard at `/` and the JSON API under `/api/` are the control plane:
 
-Mutating commands talk to a running `serve` over HTTP on purpose: pi's SQLite
-storage has one owner, so two processes must not write the same file.
+- `GET /api/status`, `/api/transcript`, `/api/pending`
+- `POST /api/say`, `/api/motion`, `/api/approve`, `/api/compact`, `/api/handoff`, `/api/halt`, `/api/resume`
+
+Every API route requires `Authorization: Bearer $MYMUSE_TOKEN`. `/` (the
+dashboard shell, where the token is entered) and `/api/health` are public.
 
 ## What Muse actually does
 
@@ -112,20 +98,21 @@ the drafts in Gmail are the evidence.
 The core emits structured Trace events for runs, model responses, tool calls,
 Approval requests/decisions, KPI samples, and failure reports. Events carry IDs,
 tool names, argument keys, and character counts rather than message bodies or
-tool arguments. Node appends them to `.mymuse/trace.jsonl`; the Worker logs
-them and keeps the newest 200 in Durable Object storage. The Goal's KPI is
+tool arguments. The Worker logs them as structured JSON and keeps the newest 200
+in Durable Object storage. The Goal's KPI is
 counted deterministically from `gmail__search_threads` results
 (`kpi.unanswered_threads`).
 
 `npm run eval` runs the small trajectory dataset in `src/evals/` against a real
 model and the fake Gmail/Calendar tools. It checks the tools called, drafts
 created, digest contents, and KPI. It needs `OPENAI_API_KEY` and a
-`mymuse.config.json`.
+`mymuse.config.json` (the eval CLI calls OpenAI directly; the deployed Worker
+uses Workers AI).
 
 ## Verification
 
 ```bash
-npm test          # 54 tests, including a real process crash
+npm test          # 45 tests, including a real process crash
 npm run typecheck
 npm run worker:check   # wrangler deploy --dry-run
 ```
@@ -136,28 +123,33 @@ the tool — which is not `replay: "safe"` — does **not** run a second time.
 
 What is **not** verified here: live Google APIs (no credentials in this
 environment) and a deployed Durable Object (no Cloudflare account). The Worker
-builds with `wrangler deploy --dry-run`; the Node host is exercised end to end
-against a fake MCP server that speaks the same tool names and shapes.
+builds with `wrangler deploy --dry-run`; the HTTP surface is exercised against a
+scripted model and a fake MCP server that speaks the same tool names and shapes.
 
-## Deploying the Worker host
+## Deploying the Worker
+
+Mint the refresh token once with `npm run google-auth` (see
+[`docs/google-oauth.md`](./docs/google-oauth.md)), then set the secrets:
 
 ```bash
 npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put GOOGLE_CLIENT_SECRET
 npx wrangler secret put GOOGLE_REFRESH_TOKEN
 npx wrangler secret put MYMUSE_TOKEN
+npx wrangler secret put MYMUSE_CALLBACK      # https://<your-worker-host>
+npx wrangler secret put MYMUSE_CONFIG        # JSON string; see mymuse.config.example.json
 npx wrangler deploy
 ```
 
-`MYMUSE_CONFIG` (a JSON string) overrides the config. The Worker host uses
-Workers AI through the `AI` binding and requires a Web-application OAuth client
-with an HTTPS callback — see [`docs/google-oauth.md`](./docs/google-oauth.md).
+`MYMUSE_CONFIG` (a JSON string) overrides the config. The Worker uses Workers AI
+through the `AI` binding and requires a Web-application OAuth client — see
+[`docs/google-oauth.md`](./docs/google-oauth.md).
 
 **Cron is a deploy-time setting on the Worker.** `wrangler.jsonc` declares three
 triggers, and `src/hosts/worker/index.ts` picks the Motion by comparing the
 scheduled wall-clock time with `MYMUSE_CONFIG.schedule`. If you change `schedule`
-in the config, change the triggers to match: unlike the Node host, the Worker
-cannot reschedule itself from a JSON file.
+in the config, change the triggers to match: the Worker cannot reschedule itself
+from a JSON file.
 
 ## Reading
 
@@ -165,4 +157,4 @@ cannot reschedule itself from a JSON file.
   three lenses, and what building this actually required.
 - [`GLOSSARY.md`](./GLOSSARY.md) — the words this project uses, and the ones it
   refuses to use.
-- [`docs/adr/`](./docs/adr) — eleven decisions worth not re-litigating.
+- [`docs/adr/`](./docs/adr) — twelve decisions worth not re-litigating.

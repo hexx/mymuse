@@ -5,7 +5,7 @@
 ## 0. まず、止まっている様子を見てください
 
 ```console
-$ mymuse pending
+$ curl -s "$MYMUSE_URL/api/pending" -H "authorization: Bearer $MYMUSE_TOKEN"
 [
   {
     "taskId": "15",
@@ -17,7 +17,7 @@ $ mymuse pending
 ]
 ```
 
-モデルは「送る」と決めた。下書きも書いた。それでもメールは送られていない。**送信タスクはプロセスを手放して眠っていて、オーナーの `mymuse approve 15` を待っている**。承認すれば1通だけ送られ、拒否すればその呼び出しは `block: 承認されませんでした` で終わる。
+モデルは「送る」と決めた。下書きも書いた。それでもメールは送られていない。**送信タスクはプロセスを手放して眠っていて、オーナーの `POST /api/approve` を待っている**。承認すれば1通だけ送られ、拒否すればその呼び出しは `block: 承認されませんでした` で終わる。
 
 同じエージェントを止めるとこうなる。
 
@@ -60,7 +60,7 @@ tool   gmail__create_draft: <harness>
 - **Observed behavior** — 誰も見ていない時間の振る舞いをトレースとEvalsで可視化する。
 - **Governed behavior** — 権限・代理主体・停止手段・監査を**プロンプトの外で決定論的に**強制する。
 
-Muse の設計は、この3レンズをそのままモジュール境界にしました。Designed = `core` のハーネス、Observed = JSONLトレースと Dreaming、Governed = 1本の `beforeTool` フック + **制御プレーンの防御**。
+Muse の設計は、この3レンズをそのままモジュール境界にしました。Designed = `core` のハーネス、Observed = 構造化Traceと Dreaming、Governed = 1本の `beforeTool` フック + **制御プレーンの防御**。
 
 ---
 
@@ -70,7 +70,7 @@ Pi Durable は、ターミナル向けコーディングエージェント「Pi�
 
 | 要件 | Pi Durable の担当 | 周辺 |
 | --- | --- | --- |
-| 会話・キュー・タスクの永続化 | すべての書き込みがコミット経由。表示前にストレージへ | SQLite（Node） / DO SQLite（本番） |
+| 会話・キュー・タスクの永続化 | すべての書き込みがコミット経由。表示前にストレージへ | Durable Object の SQLite |
 | 副作用ツールの再実行制御 | `replay: "safe"` を宣言したツールだけが再実行される | 外部API側の冪等キー |
 | 稼働中の割り込み | `whenBusy: "steer"` でツールラウンドの区切りに割り込む | Slack/HTTP |
 | 常時稼働 | タスクの `sleep` と `wake()` 通知 | Durable Object の alarm / cron |
@@ -83,18 +83,17 @@ Pi Durable は、ターミナル向けコーディングエージェント「Pi�
 
 ---
 
-## 3. 全体構成：1つの core、2つのホスト
+## 3. 全体構成：1つの core、1つのホスト
 
 ```
 src/core/          host非依存 — persona / memory / policy / MCP bridge / motions
-src/hosts/node/    SQLite + OpenAI + MCP SDK + HTTPサーバ + CLI
 src/hosts/worker/  Durable Object + PiHarness + Lifecycle + MCPClientManager
-src/routes.ts      オーナー向けHTTP（両ホストで同一）
+src/routes.ts      オーナー向けHTTP
 ```
 
-Durable Object 上では `PiHarness`（Agents SDK の Lifecycle capability）が pi のセッションを DO の SQLite に置き、`Lifecycle` が eviction 後の起床を担います。一方 Node ホストは `Harness.open()` を直接使い、SQLite ファイル1枚で動きます。
+Durable Object 上では `PiHarness`（Agents SDK の Lifecycle capability）が pi のセッションを DO の SQLite に置き、`Lifecycle` が eviction 後の起床を担います。モデルは Workers AI バインディング、MCP の接続と OAuth は `MCPClientManager` です。
 
-**なぜ2つ持つのか。** この環境には Cloudflare のアカウントも Google の資格情報もありません。「デプロイしないと durability を検証できない」設計は、durability を信仰にします。だから Node ホストで**意図的にプロセスを殺して**検証し、本番の常時稼働は DO ホストに任せる。core が同一なので、片方で通ったポリシーはもう片方でも同じように効きます（[ADR-0001](adr/0001-two-hosts-one-core.md)）。
+**なぜ1つなのか。** 以前は Node ホストも持っていましたが（[ADR-0001](adr/0001-two-hosts-one-core.md)）、CLI・HTTPサーバ・scheduler・MCP SDK transport・OAuth CLI・JSONLトレースが重複し、本番では使わない seam（`allowAnonymous` なルート、DST 計算、設定ファイル読み込み、2つ目のモデルプロバイダ）まで保守する必要がありました。だからデプロイ先を Cloudflare に固定し、Node ホストを削除しました（[ADR-0012](adr/0012-cloudflare-is-the-only-host.md)）。durability は2つ目のホストではなく、pi-durable の SQLite ストレージを子プロセスで開いて**意図的にプロセスを殺す**テストで検証します。ルートの防御も `handleRequest` を直接呼んで検証します。
 
 ---
 
@@ -241,13 +240,12 @@ async approve(taskId: string, allow: boolean, note?: string) {
 
 `beforeTool` は「Muse がメールに何をするか」を統制しますが、「誰が Muse に停止を命じられるか」は統制しません。しかもこの面はブラウザから到達できます。悪意あるページは `127.0.0.1` に POST できますし、DNS リバインディングを使えば `Host` ヘッダすら騙れます。ダッシュボードは送信を承認できるのですから、これはエージェントの権限の一部です。
 
-そこで `src/routes.ts`（両ホスト共通）で、こうしています。
+そこで `src/routes.ts` で、こうしています。
 
-- すべての API は **Bearer トークン**必須。トークン無しの公開ホストは、`serve` を拒否する
+- すべての API は **Bearer トークン**必須。トークン未設定の Worker は `/api/health` 以外を拒否する
 - 書き込み系は `content-type: application/json` を要求（CORS プリフライトを強制する）
 - `Origin` が `Host` と一致しなければ 403
-- Node ホストは `bind` したアドレスと `Host` を突き合わせる（loopback への名前解決攻撃を落とす）
-- Google のアクセストークンを送ってよい origin は `src/core/mcp/origins.ts` の1か所に集約し、両ホストで共有する
+- Google のアクセストークンを送ってよい origin は `src/core/mcp/origins.ts` の1か所に集約する
 
 判断は [ADR-0008](adr/0008-control-plane-is-governed.md)。「エージェントの統制」と聞くとモデルの話を想像しがちですが、実際に事故になるのは**停止ボタン側**でした。
 
@@ -275,7 +273,7 @@ execute: async ({ at, note }, api) => {
 
 「起きたらもう一度 `execute` が呼ばれる」という pi の契約だけで、永続的なアラームが手に入ります。`api.wake` を見て再parkを避けるのが作法です。
 
-> **注意（Workerホスト）**: cron はデプロイ時の設定です。`wrangler.jsonc` に3本のトリガーが書かれていて、`src/hosts/worker/index.ts` がそれを Motion に写しています。Node ホストのように設定ファイルから自分でスケジュールを引き直すことはできません。`config.schedule` を変えたらトリガーも変える。
+> **注意**: cron はデプロイ時の設定です。`wrangler.jsonc` に3本のトリガーが書かれていて、`src/hosts/worker/index.ts` がそれを Motion に写しています。Worker は設定ファイルから自分でスケジュールを引き直すことはできません。`config.schedule` を変えたらトリガーも変える。
 
 ---
 
@@ -283,7 +281,7 @@ execute: async ({ at, note }, api) => {
 
 ここが記事で一番書きたい部分です。
 
-テストは子プロセスを起動し、ツール実行の**中で** `process.exit(9)` します。親プロセスは同じ SQLite ファイルを開き直し、`resume()` します。
+テストは子プロセスを起動し、ツール実行の**中で** `process.exit(9)` します。親プロセスは同じ SQLite ファイルを開き直し、`resume()` します。これは2つ目のデプロイ先ではなく、テスト用のハーネスです（[ADR-0012](adr/0012-cloudflare-is-the-only-host.md)）。
 
 ```ts
 // test/crash/crash.test.ts
@@ -339,7 +337,7 @@ const RememberParams = obj({ scope: oneOf(["owner", "muse"]), text: str() });
 
 バックグラウンドで動くエージェントの最大の弱点は、**失敗していても誰も気づかない**ことです。Muse はコアの Trace 拡張から、通常の実行・モデル応答・ツール呼び出しと結果・承認の依頼と判断・失敗レポート・KPI を構造化イベントとして出します。
 
-1. **構造化 Trace** — Node は `.mymuse/trace.jsonl` に1行1JSONで追記し、Worker は構造化ログと Durable Object の直近200件に残します。`onReport` も両ホストで接続しました。
+1. **構造化 Trace** — Worker は構造化ログと Durable Object の直近200件に残します。`onReport` も接続しています。
 2. **transcript の射影** — `pi.tool-result` を人間が読める行に変換し、ダッシュボードに出す。`entry.kind` は Motion の名前なので、「これはダイジェストの行か、オーナーの指示への返事か」が後からでも区別できます。
 3. **KPI は検索結果から決定論的に数える** — `gmail__search_threads` の結果を、プロンプトと同じ `unanswered` 設定で数えて `kpi.unanswered_threads` イベントにします。モデルの自己申告ではありません。
 4. **Evals は経路を見る** — `src/evals/` の最小データセットは、未返信の切り分け・下書きの境界・会議ブリーフィングを、ツール呼び出し・作成した下書き・ダイジェスト本文・KPI で採点します。`npm test` は scripted model でランナー自身を検証し、`npm run eval` は実モデルに対して同じケースを回します（`OPENAI_API_KEY` が必要）。
@@ -352,7 +350,7 @@ Advent Calendar の記事で一番役に立つのは、たぶんこの節です�
 
 | 指標 | 値 | 出し方 |
 | --- | --- | --- |
-| テスト | 54 件 / 14 ファイル、すべて green | `npm test` |
+| テスト | 45 件 / 14 ファイル、すべて green | `npm test` |
 | クラッシュ復帰 | 子プロセス `exit(9)` → 再起動で完了、副作用ツールは**1回だけ**実行 | `test/crash/crash.test.ts` |
 | 型 | `tsc --noEmit` と Worker 用 `tsconfig` の両方でエラー0 | `npm run typecheck` |
 | ツール分類 | 提示21 / コードのみ6 / 未登録12 | `src/core/mcp/exposure.ts` |
@@ -376,7 +374,7 @@ Advent Calendar の記事で一番役に立つのは、たぶんこの節です�
 3. **MCP の form elicitation は `callTool` の中で同期的に来る** — そこに人間の承認を挟むと、DO のリクエストを eviction をまたいで開いたままにします。だから Muse は elicitation の経路を持たず、**承認は必ず自前のゲートで取ります**（Google 側のフォームに答える実装は未着手。サーバーが elicitation を要求した呼び出しはエラーになります）。
 4. **個人の `@gmail.com` は公式には未保証** — 動くという報告はありますが、Google のドキュメントは Workspace 前提です。最初の実接続は「確認作業」であって「前提」ではありません。
 5. **`search_threads` は1回10 billing units** — Scaled Tier では無料枠が消えます。Muse は1日2回+指示時だけ検索します。
-6. **SQLite は単一プロセス所有** — CLI の書き込み系コマンドは、走っている `serve` に HTTP で投げます。2プロセスで同じファイルを書かないためです。
+6. **状態の所有者は1つの Durable Object** — `owner` という1つの DO だけが状態を持ちます。ローカルに2つ目の書き手を置かないため、NodeホストとCLIは削除しました（[ADR-0012](adr/0012-cloudflare-is-the-only-host.md)）。
 7. **コンテキスト長は自動では消えない** — 会話を1本に保つ設計は記憶の連続性と引き換えに、compaction と Dreaming を必須にします。Muse は自動 compaction を明示的に有効化し、`POST /api/compact` で手動実行、`POST /api/handoff` で引き継ぎメモ付きのリセット、48KB を超えるツール出力は `read_tool_output` で読み直す offload にしました（[ADR-0011](adr/0011-bounded-context-and-editable-memory.md)）。
 
 ---
@@ -391,9 +389,9 @@ Pi Durable はまだ実験的なフレームワークです。しかし「クラ
 
 次にやるなら、この3つだと思っています。
 
-1. **Evals をトレースから作る** — `trace.jsonl` を「承認 → 送信 → オーナーの編集」の系列でデータセットにする
+1. **Evals をトレースから作る** — 構造化Traceを「承認 → 送信 → オーナーの編集」の系列でデータセットにする
 2. **Sub-agent を1つだけ入れる** — 会話を分けて結果だけ戻す。ADR-0007 が既に例外を許している
-3. **Slack を2面目として足す** — `routes.ts` がホスト非依存なので、通知面の追加は小さく済むはず
+3. **Slack を2面目として足す** — `routes.ts` が HTTP 面を1か所に持つので、通知面の追加は小さく済むはず
 
 年末年始の個人開発に、自分専属の「常時稼働する同僚」を1体育ててみてはいかがでしょうか。
 

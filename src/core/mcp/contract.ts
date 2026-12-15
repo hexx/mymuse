@@ -22,9 +22,9 @@ export type McpCallResult = { content: McpContent[]; isError: boolean };
 
 /**
  * A set of MCP tools, whichever transport delivered them. The Worker host wraps
- * `MCPClientManager`; the Node host wraps the MCP SDK client; tests wrap a fake.
- * The bridge above this seam turns any of them into pi tools, so the exposure
- * policy and the approval gate are identical on both hosts.
+ * `MCPClientManager`; tests and evals wrap a fake. The bridge above this seam
+ * turns any of them into pi tools, so the exposure policy and the approval gate
+ * stay outside the transport.
  */
 export interface ToolSource {
 	readonly id: string;

@@ -26,6 +26,8 @@ import { emitTrace, traceReportEvent, type TraceSink } from "./trace.ts";
 export type MuseRuntimeOptions = {
 	readonly config: MuseConfig;
 	readonly models: Models;
+	/** Defaults to the first provider registered in `models`. */
+	readonly modelProvider?: string;
 	readonly storage: Storage;
 	readonly sources: readonly ToolSource[];
 	/** Defaults to a context that never cancels. */
@@ -62,14 +64,15 @@ export type PendingApproval = {
 };
 
 /**
- * Muse over pi-durable, independent of where it runs. The hosts add storage,
- * a model provider, MCP transports, and HTTP; everything that decides what Muse
- * *is* lives here, so the two hosts cannot drift.
+ * Muse over pi-durable: everything that decides what Muse *is* lives here.
+ * The Worker host adds storage, the Workers AI model provider, MCP transports,
+ * and HTTP; tests and evals open the same core over MemoryStorage or SQLite.
  */
 export class MuseRuntime {
 	readonly #harness: Harness;
 	readonly #config: MuseConfig;
 	readonly #context: Context;
+	readonly #provider: string;
 	readonly #onTrace: TraceSink | undefined;
 	#root: Conversation | undefined;
 
@@ -77,11 +80,13 @@ export class MuseRuntime {
 		harness: Harness,
 		config: MuseConfig,
 		context: Context,
+		provider: string,
 		onTrace?: TraceSink,
 	) {
 		this.#harness = harness;
 		this.#config = config;
 		this.#context = context;
+		this.#provider = provider;
 		this.#onTrace = onTrace;
 	}
 
@@ -100,6 +105,10 @@ export class MuseRuntime {
 		};
 		const settings = museHarnessSettings(options.settings);
 
+		const provider = options.modelProvider ?? options.models.getProviders()[0]?.id;
+		if (!provider) {
+			throw new Error("モデルプロバイダーが登録されていません。");
+		}
 		const harness = await Harness.open(
 			options.storage,
 			{
@@ -112,7 +121,7 @@ export class MuseRuntime {
 			},
 			context,
 		);
-		return new MuseRuntime(harness, options.config, context, options.onTrace);
+		return new MuseRuntime(harness, options.config, context, provider, options.onTrace);
 	}
 
 	/** Wrap a Harness that someone else opened, such as `PiHarness` on a Durable Object. */
@@ -120,9 +129,9 @@ export class MuseRuntime {
 		harness: Harness,
 		config: MuseConfig,
 		context: Context,
-		options: { onTrace?: TraceSink } = {},
+		options: { onTrace?: TraceSink; modelProvider: string },
 	): MuseRuntime {
-		return new MuseRuntime(harness, config, context, options.onTrace);
+		return new MuseRuntime(harness, config, context, options.modelProvider, options.onTrace);
 	}
 
 	get harness(): Harness {
@@ -143,7 +152,7 @@ export class MuseRuntime {
 		this.#root = await this.#harness.root(this.#context, {
 			agent: {
 				model: {
-					provider: this.#config.model.provider,
+					provider: this.#provider,
 					modelId: this.#config.model.id,
 				},
 				thinkingLevel: this.#config.model.thinkingLevel,

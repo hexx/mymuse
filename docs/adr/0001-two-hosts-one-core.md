@@ -1,3 +1,5 @@
+> Superseded by [ADR-0012](0012-cloudflare-is-the-only-host.md).
+
 # One host-agnostic core, two hosts
 
 Muse's domain logic — tools, prompt sections, Memory, policy, approval rules — lives in a host-agnostic core. Two thin hosts run it: a Node host on SQLite, and a Cloudflare Durable Object host on `PiHarness` + `Lifecycle`.

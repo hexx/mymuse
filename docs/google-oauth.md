@@ -90,77 +90,81 @@ appears under Test users.
 
 ---
 
-## 4. Create the OAuth clients
+## 4. Create the OAuth client
 
-Two clients, because the two hosts redirect differently
-([ADR-0001](./adr/0001-two-hosts-one-core.md)):
-
-### 4a. Node host — Desktop app client
+Cloudflare is the only Host ([ADR-0012](./adr/0012-cloudflare-is-the-only-host.md)),
+so there is one client:
 
 **Google Auth Platform → Clients → Create client**
-
-- Application type: **Desktop app**
-- Name: `Muse CLI`
-- **Select "Use this client for an AI-powered agent".**
-
-No redirect URI to enter: Desktop clients accept the loopback
-`http://127.0.0.1:8765/callback` that Muse uses.
-
-Copy the **Client ID** and **Client secret**.
-
-### 4b. Worker host — Web application client (only if you deploy)
 
 - Application type: **Web application**
 - Name: `Muse Worker`
 - Authorized redirect URIs:
   - `https://<your-worker-host>/oauth/callback`
-  - `http://127.0.0.1:8765/callback` (used once, below, to mint the Worker's refresh token)
+  - `http://127.0.0.1:8765/callback` (used once, below, to mint the refresh token)
 - **Select "Use this client for an AI-powered agent".**
 
-> **A refresh token belongs to the client that issued it.** The token from step 5
-> was issued to the Desktop client, so the Worker cannot exchange it with the
-> Web client's credentials (`invalid_grant`). Mint a second one below.
+Copy the **Client ID** and **Client secret**.
 
-Checkpoint (both): the client's row in the Clients table shows the agent flag.
-A client without it is refused by the MCP servers with `403` / "caller does not
-have permission", no matter which scopes were granted.
+Checkpoint: the client's row in the Clients table shows the agent flag. A client
+without it is refused by the MCP servers with `403` / "caller does not have
+permission", no matter which scopes were granted.
 
 ---
 
-## 5. Authorize the Node host
+## 5. Mint the refresh token
 
 ```bash
 export GOOGLE_CLIENT_ID="....apps.googleusercontent.com"
 export GOOGLE_CLIENT_SECRET="..."
-npm run muse -- auth
+npm run google-auth -- --out .mymuse/worker-tokens.json
 ```
 
-Muse prints a URL, waits on `127.0.0.1:8765`, and exchanges the code for:
-
-- an **access token** (an hour at a time),
-- a **refresh token**, written to `.mymuse/google-tokens.json` with mode `0600`.
+Muse prints a URL, waits on `127.0.0.1:8765`, and exchanges the code for a
+**refresh token**, written to `.mymuse/worker-tokens.json` with mode `0600`.
 
 Checkpoint: the browser says "Muse の認可が完了しました", the command prints
-`トークンを保存しました`, and `.mymuse/google-tokens.json` exists.
+`refresh token を保存しました`, and `.mymuse/worker-tokens.json` contains a
+`refresh_token`.
 
 If Google shows `invalid_grant` later, the refresh token is gone (revoked, or the
 7-day Testing expiry). Remove Muse at <https://myaccount.google.com/permissions>
-and run `mymuse auth` again.
+and run `npm run google-auth` again.
 
 ---
 
-## 6. Prove it works, end to end
+## 6. Deploy the Worker
 
 ```bash
-npm run muse -- serve
+npx wrangler secret put GOOGLE_CLIENT_ID        # the Web client id
+npx wrangler secret put GOOGLE_CLIENT_SECRET    # the Web client secret
+npx wrangler secret put GOOGLE_REFRESH_TOKEN    # jq -r .refresh_token .mymuse/worker-tokens.json
+npx wrangler secret put MYMUSE_TOKEN            # protects the dashboard/API
+npx wrangler secret put MYMUSE_CALLBACK         # https://<your-worker-host>
+npx wrangler secret put MYMUSE_CONFIG           # JSON string; see mymuse.config.example.json
+npx wrangler deploy
 ```
 
-In another terminal:
+A Worker cannot show a browser, so it cannot re-consent on its own: if the
+refresh token is revoked, repeat `npm run google-auth` and the
+`GOOGLE_REFRESH_TOKEN` secret.
+
+The Worker mints access tokens from the refresh token in
+`src/hosts/worker/google-provider.ts` and caches them in the Durable Object's
+storage.
+
+---
+
+## 7. Prove it works, end to end
 
 ```bash
-curl -s localhost:8787/api/motion -X POST -H 'content-type: application/json' -d '{"motion":"digest"}'
+curl -s "https://<your-worker-host>/api/motion" -X POST \
+  -H "authorization: Bearer $MYMUSE_TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"motion":"digest"}'
 sleep 5
-curl -s localhost:8787/api/transcript | head -c 600
+curl -s "https://<your-worker-host>/api/transcript" \
+  -H "authorization: Bearer $MYMUSE_TOKEN" | head -c 600
 ```
 
 Checkpoint: the transcript shows `gmail__search_threads`, a `send_digest` call,
@@ -175,37 +179,6 @@ If instead you see `403` / "caller does not have permission":
 
 ---
 
-## 7. Deploying the Worker host
-
-**First mint a refresh token for the Worker's own client**, using the Web
-client's ID/secret (step 4b) and its loopback redirect URI:
-
-```bash
-export GOOGLE_CLIENT_ID=<Muse Worker client id>
-export GOOGLE_CLIENT_SECRET=<Muse Worker client secret>
-npm run muse -- auth --out .mymuse/worker-tokens.json
-```
-
-Then deploy:
-
-```bash
-npx wrangler secret put GOOGLE_CLIENT_ID        # the WEB client id
-npx wrangler secret put GOOGLE_CLIENT_SECRET    # the WEB client secret
-npx wrangler secret put GOOGLE_REFRESH_TOKEN    # from .mymuse/worker-tokens.json
-npx wrangler secret put MYMUSE_TOKEN            # protects the dashboard/API
-npx wrangler secret put MYMUSE_CALLBACK         # https://<your-worker-host>
-npx wrangler deploy
-```
-
-A Worker cannot show a browser, so it cannot re-consent on its own: if the
-refresh token is revoked, repeat the two commands above.
-
-The Worker mints access tokens from the refresh token in
-`src/hosts/worker/google-provider.ts` and caches them in the Durable Object's
-storage.
-
----
-
 ## Checklist
 
 - [ ] Project created and selected
@@ -213,6 +186,6 @@ storage.
 - [ ] Consent screen configured, your address is a test user
 - [ ] Seven scopes added under Data Access
 - [ ] Publishing status is **In production** (otherwise refresh tokens last 7 days)
-- [ ] Desktop client created with **Use this client for an AI-powered agent**
-- [ ] `mymuse auth` completed, `.mymuse/google-tokens.json` written
-- [ ] `mymuse motion digest` produced one message in your inbox
+- [ ] Web application client created with **Use this client for an AI-powered agent**
+- [ ] `npm run google-auth` completed, `.mymuse/worker-tokens.json` written
+- [ ] Worker deployed and `POST /api/motion {"motion":"digest"}` produced one message in your inbox

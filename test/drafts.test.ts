@@ -20,7 +20,7 @@ async function sweep(draftsPerSweep: number) {
 	const runtime = await MuseRuntime.open({
 		config: resolveConfig({
 			owner: { name: "Hexx", email: "owner@example.com" },
-			model: { provider: "scripted", id: "scripted-turn" },
+			model: { id: "scripted-turn" },
 			limits: { draftsPerSweep },
 		}),
 		models: scripted.models,

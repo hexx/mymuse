@@ -1,8 +1,7 @@
 /**
  * The only origins allowed to receive a Google access token. The URLs come from
  * an editable config file, so this allowlist is what stops a typo — or a hostile
- * edit — from shipping the bearer token somewhere else. Both hosts use it, so
- * the Worker cannot be laxer than the Node host.
+ * edit — from shipping the bearer token somewhere else.
  */
 export const GOOGLE_MCP_HOSTS = new Set(["gmailmcp.googleapis.com", "calendarmcp.googleapis.com"]);
 

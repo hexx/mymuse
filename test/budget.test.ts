@@ -10,7 +10,7 @@ import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
 function config(dailyToolCalls: number) {
 	return resolveConfig({
 		owner: { name: "Hexx", email: "owner@example.com" },
-		model: { provider: "scripted", id: "scripted-turn" },
+		model: { id: "scripted-turn" },
 		limits: { dailyToolCalls },
 	});
 }

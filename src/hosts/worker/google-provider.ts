@@ -1,5 +1,3 @@
-import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
-
 /**
  * Google's Workspace MCP servers take a pre-registered OAuth client — no
  * dynamic client registration — so the built-in provider cannot be used. This
@@ -45,11 +43,11 @@ export class GoogleOAuthProvider {
 	}
 
 	/** Pre-registered in the Google Cloud console, so this is static. */
-	async clientInformation(): Promise<OAuthClientInformationMixed> {
+	async clientInformation() {
 		return { client_id: this.#deps.clientId, client_secret: this.#deps.clientSecret };
 	}
 
-	async tokens(): Promise<OAuthTokens> {
+	async tokens() {
 		const cached = (await this.#deps.read(CACHE_KEY)) as
 			| { access: string; expires: number }
 			| undefined;
@@ -79,12 +77,12 @@ export class GoogleOAuthProvider {
 	/**
 	 * Never reached in practice: the provider always has tokens, so the SDK does
 	 * not start an authorization flow. If it ever does, the Owner has to run
-	 * `mymuse auth` where a browser and a loopback port exist.
+	 * `npm run google-auth` where a browser and a loopback port exist.
 	 */
 	async redirectToAuthorization(url: URL): Promise<void> {
 		this.authUrl = url.toString();
 		throw new Error(
-			"Google の再認可が必要です。ローカルで `mymuse auth` を実行し、refresh token を更新してください。",
+			"Google の再認可が必要です。ローカルで `npm run google-auth` を実行し、refresh token を更新してください。",
 		);
 	}
 

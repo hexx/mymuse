@@ -12,7 +12,7 @@ import { motionsAt } from "../../core/motions.ts";
 import { createMuseRegistry } from "../../core/registry.ts";
 import { MuseRuntime, museHarnessSettings } from "../../core/runtime.ts";
 import { emitTrace, traceReportEvent } from "../../core/trace.ts";
-import { handleRequest, type RouteOptions } from "../../routes.ts";
+import { handleRequest } from "../../routes.ts";
 import { GoogleOAuthProvider } from "./google-provider.ts";
 import { settledSources } from "./mcp.ts";
 import { DurableTrace } from "./trace.ts";
@@ -34,11 +34,11 @@ export interface Env {
 /**
  * Muse on Cloudflare: `PiHarness` owns the durable session in this object's
  * SQLite, `MCPClientManager` owns the Google connections and their OAuth, and
- * `Lifecycle` wakes the object for pi's sleeps and timers. The core is the same
- * one the Node host runs.
+ * `Lifecycle` wakes the object for pi's sleeps and timers.
  */
 export class Muse extends DurableObject<Env> {
 	readonly #config: MuseConfig;
+	readonly #modelProvider: string;
 	readonly #ai: ReturnType<typeof createAI>;
 	readonly #mcp: MCPClientManager;
 	readonly #harness: PiHarness;
@@ -52,18 +52,14 @@ export class Muse extends DurableObject<Env> {
 		const configured = resolveConfig(
 			this.env.MYMUSE_CONFIG ? (JSON.parse(this.env.MYMUSE_CONFIG) as unknown) : {},
 		);
-		// The Worker only registers the Workers AI provider. Normalize the model
-		// ref to the model this binding actually produced, or `root()` would ask
-		// for a provider the harness does not have.
+		// Workers AI is the only provider here. Keep the model id this binding
+		// actually produced so `root()` asks for a model the harness has.
 		const defaultModel = this.#ai(configured.model.id);
 		this.#config = {
 			...configured,
-			model: {
-				...configured.model,
-				provider: defaultModel.provider,
-				id: defaultModel.id,
-			},
+			model: { ...configured.model, id: defaultModel.id },
 		};
+		this.#modelProvider = defaultModel.provider;
 		this.#callbackUrl = `${(env.MYMUSE_CALLBACK ?? "https://muse.invalid").replace(/\/$/, "")}/oauth/callback`;
 		this.#trace = new DurableTrace(this.ctx.storage);
 
@@ -148,7 +144,8 @@ export class Muse extends DurableObject<Env> {
 		}
 		// Fail closed. A public host without a token must not expose the kill
 		// switch, the transcript, or `/api/approve`.
-		if (!this.env.MYMUSE_TOKEN && pathname !== "/api/health") {
+		const token = this.env.MYMUSE_TOKEN;
+		if (!token) {
 			return new Response(
 				JSON.stringify({ error: "MYMUSE_TOKEN is not configured on this Worker" }),
 				{ status: 503, headers: { "content-type": "application/json" } },
@@ -159,12 +156,9 @@ export class Muse extends DurableObject<Env> {
 			await this.#harness.pi(),
 			this.#config,
 			BACKGROUND_CONTEXT,
-			{ onTrace: (event) => this.#trace.emit(event) },
+			{ onTrace: (event) => this.#trace.emit(event), modelProvider: this.#modelProvider },
 		);
-		const options: RouteOptions = this.env.MYMUSE_TOKEN
-			? { token: this.env.MYMUSE_TOKEN }
-			: { allowAnonymous: false };
-		return handleRequest(request, runtime, options);
+		return handleRequest(request, runtime, { token });
 	}
 }
 

@@ -1,8 +1,20 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
-import { loadConfig } from "../hosts/node/config-file.ts";
+import { resolveConfig } from "../core/config.ts";
 import { createEvalCases } from "./cases.ts";
 import { runEvalSuite } from "./suite.ts";
+
+async function loadConfig() {
+	const path = resolve(process.cwd(), "mymuse.config.json");
+	try {
+		return resolveConfig(JSON.parse(await readFile(path, "utf8")) as unknown);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return resolveConfig({});
+		throw error;
+	}
+}
 
 async function main(): Promise<void> {
 	if (!process.env.OPENAI_API_KEY) {
