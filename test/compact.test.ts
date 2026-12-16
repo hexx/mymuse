@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
-import { MuseRuntime } from "../src/core/runtime.ts";
+import { PisenRuntime } from "../src/core/runtime.ts";
 import { scriptedModel, type ScriptedTurn } from "../src/testing/scripted-model.ts";
 import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
 
@@ -17,7 +17,7 @@ describe("conversation compaction and handoff", () => {
 			{ text: "3つ目の回答です。" },
 		];
 		const scripted = scriptedModel(turns);
-		const runtime = await MuseRuntime.open({
+		const runtime = await PisenRuntime.open({
 			config: resolveConfig({
 				owner: { name: "Hexx", email: OWNER },
 				model: { id: "scripted-turn" },
@@ -48,7 +48,7 @@ describe("conversation compaction and handoff", () => {
 			{ text: "2つ目の回答です。" },
 		];
 		const scripted = scriptedModel(turns);
-		const runtime = await MuseRuntime.open({
+		const runtime = await PisenRuntime.open({
 			config: resolveConfig({
 				owner: { name: "Hexx", email: OWNER },
 				model: { id: "scripted-turn" },

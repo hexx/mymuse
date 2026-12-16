@@ -1,7 +1,7 @@
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord/context";
 
-/** One content block an MCP server returned. Anything Muse does not recognise is passed through as text. */
+/** One content block an MCP server returned. Anything Pisen does not recognise is passed through as text. */
 export type McpContent =
 	| { type: "text"; text: string }
 	| { type: "image"; data: string; mimeType: string }

@@ -1,7 +1,7 @@
 import type { TraceEvent } from "../../core/trace.ts";
 
-const PREFIX = "mymuse:trace:";
-const COUNT_KEY = "mymuse:trace-meta:writes";
+const PREFIX = "pisen:trace:";
+const COUNT_KEY = "pisen:trace-meta:writes";
 const KEEP = 200;
 const TRIM_EVERY = 50;
 
@@ -25,7 +25,7 @@ export class DurableTrace {
 			loggable.errorChars = loggable.error.length;
 			delete loggable.error;
 		}
-		console.log(JSON.stringify({ mymuseTrace: loggable }));
+		console.log(JSON.stringify({ pisenTrace: loggable }));
 		// The write counter is durable: an instance evicted before 50 writes
 		// must not reset the trim cadence and let the trace grow forever.
 		const writes = Number((await this.#storage.get<number>(COUNT_KEY)) ?? 0) + 1;

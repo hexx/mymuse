@@ -4,7 +4,7 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { resolveConfig } from "../../src/core/config.ts";
-import { MuseRuntime } from "../../src/core/runtime.ts";
+import { PisenRuntime } from "../../src/core/runtime.ts";
 import { scriptedModel } from "../../src/testing/scripted-model.ts";
 import { FakeGoogle, defaultFixtures } from "../../src/testing/fake-google.ts";
 
@@ -27,7 +27,7 @@ const scripted = scriptedModel([
 	{ toolCalls: [{ name: "crashy", arguments: {} }] },
 ]);
 
-const runtime = await MuseRuntime.open({
+const runtime = await PisenRuntime.open({
 	config: resolveConfig({
 		owner: { name: "Hexx", email: "owner@example.com" },
 		model: { id: "scripted-turn" },

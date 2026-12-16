@@ -3,7 +3,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
 import { BudgetDoc } from "../src/core/documents.ts";
-import { MuseRuntime } from "../src/core/runtime.ts";
+import { PisenRuntime } from "../src/core/runtime.ts";
 import { scriptedModel } from "../src/testing/scripted-model.ts";
 import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
 
@@ -37,7 +37,7 @@ describe("the daily tool budget", () => {
 			},
 			{ text: "上限に達しました。" },
 		]);
-		const runtime = await MuseRuntime.open({
+		const runtime = await PisenRuntime.open({
 			config: config(1),
 			models: scripted.models,
 			storage: new MemoryStorage(),
@@ -67,7 +67,7 @@ describe("the daily tool budget", () => {
 		]);
 		// One slot for the gated call. A second charge on the wake would exceed
 		// the cap and block an approved call.
-		const runtime = await MuseRuntime.open({
+		const runtime = await PisenRuntime.open({
 			config: config(1),
 			models: scripted.models,
 			storage: new MemoryStorage(),
@@ -88,14 +88,14 @@ describe("the daily tool budget", () => {
 		await runtime.close();
 	});
 
-	it("charges Muse's own tools too, not only MCP calls", async () => {
+	it("charges Pisen's own tools too, not only MCP calls", async () => {
 		const google = new FakeGoogle(defaultFixtures());
 		const scripted = scriptedModel([
 			{ toolCalls: [{ name: "remember", arguments: { scope: "owner", text: "短く書く" } }] },
 			{ toolCalls: [{ name: "remember", arguments: { scope: "owner", text: "敬称はさん付け" } }] },
 			{ text: "終わり。" },
 		]);
-		const runtime = await MuseRuntime.open({
+		const runtime = await PisenRuntime.open({
 			config: config(1),
 			models: scripted.models,
 			storage: new MemoryStorage(),

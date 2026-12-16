@@ -16,7 +16,7 @@ function scriptedFor(id: string): ScriptedTurn[] {
 						{
 							name: "send_digest",
 							arguments: {
-								subject: "[Muse] 今日のダイジェスト",
+								subject: "[Pisen] 今日のダイジェスト",
 								body: "未返信スレッド: 1件\n- aiko@example.com「来週の打ち合わせについて」",
 							},
 						},
@@ -44,7 +44,7 @@ function scriptedFor(id: string): ScriptedTurn[] {
 						{
 							name: "send_digest",
 							arguments: {
-								subject: "[Muse] フォローアップ",
+								subject: "[Pisen] フォローアップ",
 								body: "下書き1件。要判断: legal@example.com「契約書の確認」（金額の話）",
 							},
 						},
@@ -61,7 +61,7 @@ function scriptedFor(id: string): ScriptedTurn[] {
 						{
 							name: "send_digest",
 							arguments: {
-								subject: "[Muse] まもなく: Aiko との定例",
+								subject: "[Pisen] まもなく: Aiko との定例",
 								body: "参加者: Aiko\n未決: 定例の議題",
 							},
 						},

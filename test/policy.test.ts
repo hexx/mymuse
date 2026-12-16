@@ -52,7 +52,7 @@ describe("tool exposure", () => {
 		expect(exposureFor(tool("gmail", "create_draft", false)).replay).toBe("unsafe");
 	});
 
-	it("ignores a server's readOnlyHint for a tool Muse knows writes", () => {
+	it("ignores a server's readOnlyHint for a tool Pisen knows writes", () => {
 		// A compromised or buggy server claiming create_draft is read-only must
 		// not get its call replayed after a crash.
 		expect(exposureFor(tool("gmail", "create_draft", true)).replay).toBe("unsafe");
@@ -63,7 +63,7 @@ describe("tool exposure", () => {
 		expect(requiresApproval("calendar__respond_to_event")).toBe(true);
 		expect(requiresApproval("calendar__update_event")).toBe(true);
 		expect(requiresApproval("calendar__create_event")).toBe(false);
-		// A block on Muse's own calendar is fine; inviting people is not.
+		// A block on Pisen's own calendar is fine; inviting people is not.
 		expect(invitesOthers({ name: "calendar__create_event", arguments: {} })).toBe(false);
 		expect(
 			invitesOthers({
@@ -86,7 +86,7 @@ describe("tool exposure", () => {
 	it("fails closed for an unclassified MCP tool", () => {
 		expect(requiresApproval("gmail__brand_new_tool")).toBe(true);
 		expect(requiresApproval("gmail__search_threads")).toBe(false);
-		// Muse's own tools are not MCP tools and are not gated by this predicate.
+		// Pisen's own tools are not MCP tools and are not gated by this predicate.
 		expect(requiresApproval("send_digest")).toBe(false);
 	});
 

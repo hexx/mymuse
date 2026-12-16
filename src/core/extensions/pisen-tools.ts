@@ -6,7 +6,7 @@ import {
 	type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import { num, obj, opt, str } from "@earendil-works/pi-schema";
-import type { MuseConfig } from "../config.ts";
+import type { PisenConfig } from "../config.ts";
 import { ToolOutputDoc } from "../documents.ts";
 
 const SendDigestParams = obj({
@@ -28,8 +28,8 @@ const ReadToolOutputParams = obj({
 const READ_OUTPUT_DEFAULT = 20_000;
 const READ_OUTPUT_MAX = 48_000;
 
-/** The tools Muse has of its own: the Owner-facing surface and a few helpers. */
-export function museToolsExtension(config: MuseConfig): Extension {
+/** The tools Pisen has of its own: the Owner-facing surface and a few helpers. */
+export function pisenToolsExtension(config: PisenConfig): Extension {
 	const sendDigest = defineTool({
 		name: "send_digest",
 		description:
@@ -117,7 +117,7 @@ export function museToolsExtension(config: MuseConfig): Extension {
 	});
 
 	return defineExtension({
-		name: "muse.tools",
+		name: "pisen.tools",
 		tools: [sendDigest, scheduleFollowUp, readToolOutput],
 	});
 }

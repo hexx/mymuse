@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveConfig } from "../../src/core/config.ts";
-import { MuseRuntime } from "../../src/core/runtime.ts";
+import { PisenRuntime } from "../../src/core/runtime.ts";
 import { projectTranscript } from "../../src/core/view.ts";
 import { scriptedModel } from "../../src/testing/scripted-model.ts";
 import { FakeGoogle, defaultFixtures } from "../../src/testing/fake-google.ts";
@@ -41,8 +41,8 @@ function runChild(dbPath: string, marker: string): Promise<number | null> {
 
 describe("crash recovery", () => {
 	it("resumes the run, and does not re-run a tool that is not replay-safe", async () => {
-		dir = await mkdtemp(join(tmpdir(), "mymuse-crash-"));
-		const dbPath = join(dir, "muse.sqlite");
+		dir = await mkdtemp(join(tmpdir(), "pisen-crash-"));
+		const dbPath = join(dir, "pisen.sqlite");
 		const marker = join(dir, "marker.txt");
 
 		const code = await runChild(dbPath, marker);
@@ -52,7 +52,7 @@ describe("crash recovery", () => {
 		// A new process adopts the abandoned work. The next model request sees the
 		// interrupted tool result, and answers without the tool running again.
 		const scripted = scriptedModel([{ text: "復旧しました。" }]);
-		const runtime = await MuseRuntime.open({
+		const runtime = await PisenRuntime.open({
 			config: resolveConfig({
 				owner: { name: "Hexx", email: "owner@example.com" },
 				model: { id: "scripted-turn" },
@@ -76,7 +76,7 @@ describe("crash recovery", () => {
 	}, 30_000);
 });
 
-async function waitForSettled(runtime: MuseRuntime, timeoutMs = 15_000) {
+async function waitForSettled(runtime: PisenRuntime, timeoutMs = 15_000) {
 	const deadline = Date.now() + timeoutMs;
 	for (;;) {
 		const inspection = await runtime.harness.inspect(BACKGROUND_CONTEXT);

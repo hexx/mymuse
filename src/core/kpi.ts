@@ -1,4 +1,4 @@
-import type { MuseConfig } from "./config.ts";
+import type { PisenConfig } from "./config.ts";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -55,7 +55,7 @@ function ageHours(thread: UnknownRecord, now: number): number | undefined {
  */
 export function countUnansweredThreads(
 	threads: readonly unknown[],
-	config: MuseConfig,
+	config: PisenConfig,
 	now: number,
 ): number {
 	const excludedLabels = config.unanswered.excludeLabels.map((label) => label.toLowerCase());

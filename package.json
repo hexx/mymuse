@@ -1,9 +1,9 @@
 {
-  "name": "mymuse",
+  "name": "pisen",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Muse — a persistent personal agent for Gmail and Google Calendar, built on Pi Durable.",
+  "description": "Pisen — a persistent personal agent for Gmail and Google Calendar, built on Pi Durable.",
   "engines": {
     "node": ">=22.19.0"
   },

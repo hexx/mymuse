@@ -1,6 +1,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
-import { todayIn, type MuseConfig } from "./config.ts";
+import { todayIn, type PisenConfig } from "./config.ts";
 import { BudgetDoc } from "./documents.ts";
 
 /** Thrown when a tool call would take the day past the Owner's budget. */
@@ -18,7 +18,7 @@ export class DailyBudgetExhausted extends Error {
  * serialized, which is what makes this a hard cap rather than a best effort.
  */
 export async function reserveToolCall(
-	config: MuseConfig,
+	config: PisenConfig,
 	api: ToolExecutionApi,
 	context: Context,
 ): Promise<void> {
@@ -39,7 +39,7 @@ export async function reserveToolCall(
 /**
  * Charge every tool call to the budget, not only the MCP ones.
  */
-export function budgeted(tool: ToolRegistration, config: MuseConfig): ToolRegistration {
+export function budgeted(tool: ToolRegistration, config: PisenConfig): ToolRegistration {
 	return {
 		...tool,
 		execute: async (args: never, api: ToolExecutionApi, context: Context) => {

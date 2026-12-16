@@ -36,7 +36,7 @@ function credentials(): { clientId: string; clientSecret: string } {
 async function main(): Promise<void> {
 	const { clientId, clientSecret } = credentials();
 	const port = Number(flag("--port", "8765"));
-	const out = resolve(process.cwd(), flag("--out", ".mymuse/worker-tokens.json"));
+	const out = resolve(process.cwd(), flag("--out", ".pisen/worker-tokens.json"));
 	const redirectUri = `http://127.0.0.1:${port}/callback`;
 	const state = crypto.randomUUID();
 	const verifier = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
@@ -91,7 +91,7 @@ async function main(): Promise<void> {
 				return;
 			}
 			response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-			response.end("Muse の認可が完了しました。このタブは閉じてかまいません。");
+			response.end("Pisen の認可が完了しました。このタブは閉じてかまいません。");
 			finish(() => resolveCode(value));
 		});
 		timer = setTimeout(() => {

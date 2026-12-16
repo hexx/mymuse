@@ -5,7 +5,7 @@ import type { McpCallResult, McpContent, McpToolInfo, ToolSource } from "../../c
 
 /**
  * `MCPClientManager` as a `ToolSource`. The manager owns the connection, the
- * OAuth flow, and the persisted server list; Muse only sees tools.
+ * OAuth flow, and the persisted server list; Pisen only sees tools.
  */
 export class WorkerToolSource implements ToolSource {
 	readonly id: string;

@@ -1,33 +1,37 @@
 import { defineDoc, defineSignal } from "@earendil-works/pi-durable";
 import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 
-/** One durable note Muse keeps about the Owner or about the work. */
+/** One durable note Pisen keeps about the Owner or about the work. */
 export type MemoryItem = { id: string; text: string; at: number };
 
-/** What Muse carries between runs. `owner` is about the person, `muse` is about the work. */
-export type MemoryState = { owner: MemoryItem[]; muse: MemoryItem[] };
+/** What Pisen carries between runs. `owner` is about the person, `pisen` is about the work. */
+export type MemoryState = { owner: MemoryItem[]; pisen: MemoryItem[] };
 
-type LegacyMemory = { owner?: string[]; muse?: string[] };
+type LegacyMemory = {
+	owner?: string[] | MemoryItem[];
+	pisen?: string[] | MemoryItem[];
+	muse?: string[] | MemoryItem[];
+};
 
 export const MemoryDoc = defineDoc<MemoryState>({
 	kind: "app.memory",
-	version: 2,
+	version: 3,
 	scope: "conversation",
 	history: "latest",
 	fork: "initial",
-	initial: () => ({ owner: [], muse: [] }),
+	initial: () => ({ owner: [], pisen: [] }),
 	migrate: (value, fromVersion) => {
-		if (fromVersion >= 2) return value as unknown as MemoryState;
+		if (fromVersion >= 3) return value as unknown as MemoryState;
 		const legacy = value as LegacyMemory;
-		const upgrade = (items: string[] | undefined, prefix: string): MemoryItem[] =>
-			(items ?? []).map((text, index) => ({
-				id: `${prefix}-${index + 1}`,
-				text,
-				at: 0,
-			}));
+		const upgrade = (items: string[] | MemoryItem[] | undefined, prefix: string): MemoryItem[] =>
+			(items ?? []).map((item, index) =>
+				typeof item === "string"
+					? { id: `${prefix}-${index + 1}`, text: item, at: 0 }
+					: item,
+			);
 		return {
 			owner: upgrade(legacy.owner, "owner"),
-			muse: upgrade(legacy.muse, "muse"),
+			pisen: upgrade(legacy.pisen ?? legacy.muse, "pisen"),
 		};
 	},
 	checkpointWhen: () => false,
@@ -96,7 +100,7 @@ export const ApprovalDecision = defineSignal({
 	schema: obj({ allow: bool(), note: opt(str()) }),
 });
 
-/** The kinds of input Muse receives, recorded on the entry so a run's origin survives compaction. */
+/** The kinds of input Pisen receives, recorded on the entry so a run's origin survives compaction. */
 export type InputKind =
 	| "app.motion.digest"
 	| "app.motion.sweep"

@@ -1,15 +1,19 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "mymuse",
+	"name": "pisen",
 	"main": "src/hosts/worker/index.ts",
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_compat"],
 	"ai": { "binding": "AI" },
 	"durable_objects": {
-		"bindings": [{ "name": "Muse", "class_name": "Muse" }]
+		"bindings": [{ "name": "Pisen", "class_name": "Pisen" }]
 	},
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Muse"] }],
-	// These three must match `schedule` in MYMUSE_CONFIG:
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["Muse"] },
+		{ "tag": "v2", "deleted_classes": ["Muse"] },
+		{ "tag": "v3", "new_sqlite_classes": ["Pisen"] }
+	],
+	// These three must match `schedule` in PISEN_CONFIG:
 	//   0 22 * * *  = 07:00 Asia/Tokyo  (digest)
 	//   0 8 * * *   = 17:00 Asia/Tokyo  (sweep)
 	//   30 14 * * * = 23:30 Asia/Tokyo  (dreaming)

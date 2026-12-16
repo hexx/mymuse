@@ -11,7 +11,7 @@ import {
 	type Submission,
 	type Wake,
 } from "@earendil-works/pi-durable";
-import type { MuseConfig } from "./config.ts";
+import type { PisenConfig } from "./config.ts";
 import {
 	ApprovalDecision,
 	ControlDoc,
@@ -19,12 +19,12 @@ import {
 } from "./documents.ts";
 import type { ToolSource } from "./mcp/contract.ts";
 import { needsApproval } from "./mcp/exposure.ts";
-import { createMuseRegistry } from "./registry.ts";
+import { createPisenRegistry } from "./registry.ts";
 import { MOTION_INPUT, motionPrompt, type Motion } from "./motions.ts";
 import { emitTrace, traceReportEvent, type TraceSink } from "./trace.ts";
 
-export type MuseRuntimeOptions = {
-	readonly config: MuseConfig;
+export type PisenRuntimeOptions = {
+	readonly config: PisenConfig;
 	readonly models: Models;
 	/** Defaults to the first provider registered in `models`. */
 	readonly modelProvider?: string;
@@ -38,12 +38,12 @@ export type MuseRuntimeOptions = {
 	readonly onTrace?: TraceSink;
 	readonly clock?: () => number;
 	readonly settings?: HarnessSettings;
-	/** Extra extensions for the host, installed after Muse's own. */
+	/** Extra extensions for the host, installed after Pisen's own. */
 	readonly extensions?: readonly import("@earendil-works/pi-durable").Extension[];
 };
 
-/** Muse's harness-wide defaults, with the Owner's compaction overrides applied last. */
-export function museHarnessSettings(base?: HarnessSettings): HarnessSettings {
+/** Pisen's harness-wide defaults, with the Owner's compaction overrides applied last. */
+export function pisenHarnessSettings(base?: HarnessSettings): HarnessSettings {
 	return {
 		...(base ?? {}),
 		compaction: {
@@ -64,13 +64,13 @@ export type PendingApproval = {
 };
 
 /**
- * Muse over pi-durable: everything that decides what Muse *is* lives here.
+ * Pisen over pi-durable: everything that decides what Pisen *is* lives here.
  * The Worker host adds storage, the Workers AI model provider, MCP transports,
  * and HTTP; tests and evals open the same core over MemoryStorage or SQLite.
  */
-export class MuseRuntime {
+export class PisenRuntime {
 	readonly #harness: Harness;
-	readonly #config: MuseConfig;
+	readonly #config: PisenConfig;
 	readonly #context: Context;
 	readonly #provider: string;
 	readonly #onTrace: TraceSink | undefined;
@@ -78,7 +78,7 @@ export class MuseRuntime {
 
 	private constructor(
 		harness: Harness,
-		config: MuseConfig,
+		config: PisenConfig,
 		context: Context,
 		provider: string,
 		onTrace?: TraceSink,
@@ -90,9 +90,9 @@ export class MuseRuntime {
 		this.#onTrace = onTrace;
 	}
 
-	static async open(options: MuseRuntimeOptions): Promise<MuseRuntime> {
+	static async open(options: PisenRuntimeOptions): Promise<PisenRuntime> {
 		const context = options.context ?? BACKGROUND_CONTEXT;
-		const registry = await createMuseRegistry(
+		const registry = await createPisenRegistry(
 			options.config,
 			options.sources,
 			options.extensions ?? [],
@@ -103,7 +103,7 @@ export class MuseRuntime {
 			void emitTrace(options.onTrace, traceReportEvent(report));
 			options.onReport?.(report);
 		};
-		const settings = museHarnessSettings(options.settings);
+		const settings = pisenHarnessSettings(options.settings);
 
 		const provider = options.modelProvider ?? options.models.getProviders()[0]?.id;
 		if (!provider) {
@@ -121,24 +121,24 @@ export class MuseRuntime {
 			},
 			context,
 		);
-		return new MuseRuntime(harness, options.config, context, provider, options.onTrace);
+		return new PisenRuntime(harness, options.config, context, provider, options.onTrace);
 	}
 
 	/** Wrap a Harness that someone else opened, such as `PiHarness` on a Durable Object. */
 	static attach(
 		harness: Harness,
-		config: MuseConfig,
+		config: PisenConfig,
 		context: Context,
 		options: { onTrace?: TraceSink; modelProvider: string },
-	): MuseRuntime {
-		return new MuseRuntime(harness, config, context, options.modelProvider, options.onTrace);
+	): PisenRuntime {
+		return new PisenRuntime(harness, config, context, options.modelProvider, options.onTrace);
 	}
 
 	get harness(): Harness {
 		return this.#harness;
 	}
 
-	get config(): MuseConfig {
+	get config(): PisenConfig {
 		return this.#config;
 	}
 
@@ -146,7 +146,7 @@ export class MuseRuntime {
 		return this.#context;
 	}
 
-	/** The root conversation, created with Muse's model and instructions on first use. */
+	/** The root conversation, created with Pisen's model and instructions on first use. */
 	async root(): Promise<Conversation> {
 		if (this.#root) return this.#root;
 		this.#root = await this.#harness.root(this.#context, {
@@ -161,7 +161,7 @@ export class MuseRuntime {
 		return this.#root;
 	}
 
-	/** Hand Muse an instruction from the Owner. Queues behind a running job unless it is a Steer. */
+	/** Hand Pisen an instruction from the Owner. Queues behind a running job unless it is a Steer. */
 	async say(text: string, options: { steer?: boolean } = {}): Promise<Submission> {
 		const root = await this.root();
 		const inputKind = options.steer ? "app.human.steer" : "app.human.say";

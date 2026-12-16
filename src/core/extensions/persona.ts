@@ -1,8 +1,8 @@
 import { defineExtension, section, type Extension } from "@earendil-works/pi-durable";
-import type { MuseConfig } from "../config.ts";
+import type { PisenConfig } from "../config.ts";
 import { draftSkipRule, unansweredRule } from "../motions.ts";
 
-function localNow(config: MuseConfig, now: number): string {
+function localNow(config: PisenConfig, now: number): string {
 	return new Intl.DateTimeFormat("ja-JP", {
 		timeZone: config.timezone,
 		dateStyle: "full",
@@ -11,19 +11,19 @@ function localNow(config: MuseConfig, now: number): string {
 }
 
 /**
- * Who Muse is and what it is for. This is the only place the Goal and the
+ * Who Pisen is and what it is for. This is the only place the Goal and the
  * definitions behind it are stated, so changing the config changes the prompt
  * once instead of drifting between the persona and each Motion.
  */
-export function personaExtension(config: MuseConfig): Extension {
+export function personaExtension(config: PisenConfig): Extension {
 	return defineExtension({
-		name: "muse.persona",
+		name: "pisen.persona",
 		sections: [
 			section(
 				"role",
 				() =>
 					[
-						`あなたは ${config.owner.name} 専属のパーソナル・エージェント「Muse」です。`,
+						`あなたは ${config.owner.name} 専属のパーソナル・エージェント「Pisen」です。`,
 						"Gmail と Google Calendar に MCP 経由でアクセスし、オーナーの代わりに考え、下書きを作り、必要なら人に確認を取ります。",
 						"",
 						"## ゴール",

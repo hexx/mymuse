@@ -2,20 +2,20 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
-import { MuseRuntime } from "../src/core/runtime.ts";
+import { PisenRuntime } from "../src/core/runtime.ts";
 import { scriptedModel, type ScriptedTurn } from "../src/testing/scripted-model.ts";
 import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
 
 const OWNER = "owner@example.com";
 
-async function openMuse(turns: ScriptedTurn[], fixtures = defaultFixtures()) {
+async function openPisen(turns: ScriptedTurn[], fixtures = defaultFixtures()) {
 	const google = new FakeGoogle(fixtures);
 	const scripted = scriptedModel(turns);
 	const config = resolveConfig({
 		owner: { name: "Hexx", email: OWNER },
 		model: { id: "scripted-turn" },
 	});
-	const runtime = await MuseRuntime.open({
+	const runtime = await PisenRuntime.open({
 		config,
 		models: scripted.models,
 		storage: new MemoryStorage(),
@@ -35,11 +35,11 @@ async function waitFor<T>(probe: () => Promise<T | undefined>, timeoutMs = 3000)
 	}
 }
 
-describe("Muse over pi-durable", () => {
+describe("Pisen over pi-durable", () => {
 	it("sends the digest to the Owner without an Approval", async () => {
-		const { google, runtime } = await openMuse([
+		const { google, runtime } = await openPisen([
 			{ toolCalls: [{ name: "gmail__search_threads", arguments: { query: "in:inbox" } }] },
-			{ toolCalls: [{ name: "send_digest", arguments: { subject: "[Muse] 今日のダイジェスト", body: "1件あります" } }] },
+			{ toolCalls: [{ name: "send_digest", arguments: { subject: "[Pisen] 今日のダイジェスト", body: "1件あります" } }] },
 			{ text: "送りました。" },
 		]);
 
@@ -53,7 +53,7 @@ describe("Muse over pi-durable", () => {
 	});
 
 	it("parks a send for Approval and sends only once the Owner allows it", async () => {
-		const { google, runtime } = await openMuse([
+		const { google, runtime } = await openPisen([
 			{ toolCalls: [{ name: "gmail__send_message", arguments: { draftId: "draft-1" } }] },
 			{ text: "送信しました。" },
 		]);
@@ -75,8 +75,8 @@ describe("Muse over pi-durable", () => {
 		await runtime.close();
 	});
 
-	it("does not run a tool while Muse is halted", async () => {
-		const { google, runtime } = await openMuse([
+	it("does not run a tool while Pisen is halted", async () => {
+		const { google, runtime } = await openPisen([
 			{ toolCalls: [{ name: "gmail__create_draft", arguments: { to: "aiko@example.com", body: "hi" } }] },
 			{ text: "止められました。" },
 		]);
@@ -90,7 +90,7 @@ describe("Muse over pi-durable", () => {
 	});
 
 	it("offers only classified tools to the model", async () => {
-		const { runtime } = await openMuse([{ text: "何もしません。" }]);
+		const { runtime } = await openPisen([{ text: "何もしません。" }]);
 		const root = await runtime.root();
 		const agent = await root.agent(BACKGROUND_CONTEXT);
 		const names = agent.tools.map((tool) => tool.name).sort();
@@ -104,7 +104,7 @@ describe("Muse over pi-durable", () => {
 	});
 
 	it("does not register an unclassified MCP tool at all", async () => {
-		const { runtime } = await openMuse([{ text: "ok" }]);
+		const { runtime } = await openPisen([{ text: "ok" }]);
 		const root = await runtime.root();
 		const agent = await root.agent(BACKGROUND_CONTEXT);
 
@@ -115,7 +115,7 @@ describe("Muse over pi-durable", () => {
 
 describe("calendar invitations", () => {
 	it("shows an attendee invitation in pending() and runs it after approval", async () => {
-		const { google, runtime } = await openMuse([
+		const { google, runtime } = await openPisen([
 			{
 				toolCalls: [
 					{
@@ -146,7 +146,7 @@ describe("calendar invitations", () => {
 
 describe("the kill switch", () => {
 	it("cancels a parked Approval and blocks later tool calls", async () => {
-		const { google, runtime } = await openMuse([
+		const { google, runtime } = await openPisen([
 			{ toolCalls: [{ name: "gmail__send_message", arguments: { draftId: "draft-1" } }] },
 			{ text: "止まりました。" },
 		]);

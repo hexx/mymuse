@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
-import { MuseRuntime } from "../src/core/runtime.ts";
+import { PisenRuntime } from "../src/core/runtime.ts";
 import { scriptedModel, type ScriptedTurn } from "../src/testing/scripted-model.ts";
 import { FakeGoogle } from "../src/testing/fake-google.ts";
 
@@ -41,7 +41,7 @@ describe("context offloading", () => {
 			],
 			events: [],
 		});
-		const runtime = await MuseRuntime.open({
+		const runtime = await PisenRuntime.open({
 			config: resolveConfig({
 				owner: { name: "Hexx", email: "owner@example.com" },
 				model: { id: "scripted-turn" },
