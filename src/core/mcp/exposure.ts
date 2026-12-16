@@ -1,10 +1,10 @@
-import type { MuseConfig } from "../config.ts";
+import type { PisenConfig } from "../config.ts";
 import type { McpToolInfo } from "./contract.ts";
 
 /**
  * Tools the model may call without an Approval. Each one is recoverable and
  * needed for the Goal: reading mail and calendar, drafting, labelling, and
- * putting a block on Muse's own calendar.
+ * putting a block on Pisen's own calendar.
  */
 const MODEL_TOOLS = new Set([
 	"gmail__search_threads",
@@ -57,7 +57,7 @@ const HIDDEN_APPROVAL_TOOLS = new Set([
 const APPROVAL_TOOLS = new Set([...MODEL_APPROVAL_TOOLS, ...HIDDEN_APPROVAL_TOOLS]);
 
 /**
- * Tools Muse itself guarantees are side-effect free. Replay safety comes from
+ * Tools Pisen itself guarantees are side-effect free. Replay safety comes from
  * this set alone: a server's `readOnlyHint` is a claim, and a mutating tool that
  * claims to be read-only must still never be replayed after a crash.
  */
@@ -76,7 +76,7 @@ const READ_ONLY_TOOLS = new Set([
 
 /**
  * Calendar writes that can reach other people. An event with attendees sends
- * invitations, and an RSVP tells the organizer. Muse may put a block on its own
+ * invitations, and an RSVP tells the organizer. Pisen may put a block on its own
  * calendar unattended; telling someone else is an Approval.
  */
 const CALENDAR_INVITES = new Set(["calendar__create_event", "calendar__update_event"]);
@@ -95,7 +95,7 @@ export function invitesOthers(call: {
 /**
  * Whether a tool call must pass an Approval. Fail closed for MCP tools: only a
  * name we explicitly classified as safe-for-model is exempt, so an unclassified
- * tool cannot be reached from code without the gate. Muse's own tools have no
+ * tool cannot be reached from code without the gate. Pisen's own tools have no
  * `__` and carry their own semantics.
  */
 export function requiresApproval(qualifiedName: string): boolean {
@@ -145,8 +145,8 @@ export function isRegistrableTool(tool: McpToolInfo, exposure: Exposure): boolea
 	return MODEL_TOOLS.has(qualifiedName) || APPROVAL_TOOLS.has(qualifiedName);
 }
 
-/** Addresses Muse may mail without an Approval: the Owner, and nobody else. */
-export function isOwnerOnly(call: { name: string; arguments: Record<string, unknown> }, config: MuseConfig): boolean {
+/** Addresses Pisen may mail without an Approval: the Owner, and nobody else. */
+export function isOwnerOnly(call: { name: string; arguments: Record<string, unknown> }, config: PisenConfig): boolean {
 	if (!/^(gmail__send_message|gmail__reply|gmail__forward)$/.test(call.name)) return false;
 	const owner = config.owner.email.trim().toLowerCase();
 	const addresses: string[] = [];

@@ -1,8 +1,8 @@
-/** How much thinking Muse may spend on a turn. */
+/** How much thinking Pisen may spend on a turn. */
 export type ThinkingLevel = "minimal" | "low" | "medium" | "high";
 
 /** Everything the Owner configured, in one place. Secrets live in the environment, never here. */
-export type MuseConfig = {
+export type PisenConfig = {
 	owner: { name: string; email: string };
 	timezone: string;
 	model: {
@@ -18,7 +18,7 @@ export type MuseConfig = {
 	unanswered: { ageHours: number; excludeLabels: string[]; ignoreSenders: string[] };
 };
 
-export const DEFAULT_CONFIG: MuseConfig = {
+export const DEFAULT_CONFIG: PisenConfig = {
 	owner: { name: "Owner", email: "owner@example.com" },
 	timezone: "Asia/Tokyo",
 	model: { id: "gpt-5.4-mini", thinkingLevel: "low" },
@@ -66,7 +66,7 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
  * Reject a config that would fail later, at a confusing moment: a bad timezone
  * crashes the scheduler, and a bad limit silently disables the budget.
  */
-function validate(config: MuseConfig): MuseConfig {
+function validate(config: PisenConfig): PisenConfig {
 	const problems: string[] = [];
 	try {
 		new Intl.DateTimeFormat("en-CA", { timeZone: config.timezone }).format(new Date());
@@ -102,9 +102,9 @@ function validate(config: MuseConfig): MuseConfig {
 }
 
 /** Merge a partial config file over the defaults, then prove the result is usable. */
-export function resolveConfig(patch: unknown): MuseConfig {
+export function resolveConfig(patch: unknown): PisenConfig {
 	const merged = merge(DEFAULT_CONFIG as unknown as Record<string, unknown>, patch) as unknown;
-	return validate(merged as MuseConfig);
+	return validate(merged as PisenConfig);
 }
 
 /** Today's date in the Owner's timezone, as `YYYY-MM-DD`. */

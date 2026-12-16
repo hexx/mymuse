@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
-import { MuseRuntime } from "../src/core/runtime.ts";
+import { PisenRuntime } from "../src/core/runtime.ts";
 import { handleRequest } from "../src/routes.ts";
 import { scriptedModel, type ScriptedTurn } from "../src/testing/scripted-model.ts";
 import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
@@ -19,7 +19,7 @@ afterEach(async () => {
 async function boot(turns: ScriptedTurn[]) {
 	const google = new FakeGoogle(defaultFixtures());
 	const scripted = scriptedModel(turns);
-	const runtime = await MuseRuntime.open({
+	const runtime = await PisenRuntime.open({
 		config: resolveConfig({
 			owner: { name: "Hexx", email: OWNER },
 			model: { id: "scripted-turn" },
@@ -36,15 +36,15 @@ async function boot(turns: ScriptedTurn[]) {
 }
 
 function call(
-	runtime: MuseRuntime,
+	runtime: PisenRuntime,
 	path: string,
 	init: RequestInit = {},
 	authorization: string | null = `Bearer ${TOKEN}`,
 ): Promise<Response> {
 	const headers = new Headers(init.headers);
-	headers.set("host", "muse.invalid");
+	headers.set("host", "pisen.invalid");
 	if (authorization) headers.set("authorization", authorization);
-	return handleRequest(new Request(`https://muse.invalid${path}`, { ...init, headers }), runtime, {
+	return handleRequest(new Request(`https://pisen.invalid${path}`, { ...init, headers }), runtime, {
 		token: TOKEN,
 	});
 }
@@ -55,7 +55,7 @@ describe("the Owner's HTTP surface", () => {
 		expect((await call(runtime, "/", {}, null)).status).toBe(200);
 		expect((await call(runtime, "/api/health", {}, null)).status).toBe(200);
 		const page = await (await call(runtime, "/", {}, null)).text();
-		expect(page).toContain("Muse");
+		expect(page).toContain("Pisen");
 		expect(page).toContain("/api/status");
 
 		expect((await call(runtime, "/api/status", {}, null)).status).toBe(401);
@@ -66,7 +66,7 @@ describe("the Owner's HTTP surface", () => {
 	it("runs a Motion and shows it in the transcript", async () => {
 		const { runtime, google } = await boot([
 			{ toolCalls: [{ name: "gmail__search_threads", arguments: { query: "in:inbox" } }] },
-			{ toolCalls: [{ name: "send_digest", arguments: { subject: "[Muse] 今日のダイジェスト", body: "1件あります" } }] },
+			{ toolCalls: [{ name: "send_digest", arguments: { subject: "[Pisen] 今日のダイジェスト", body: "1件あります" } }] },
 			{ text: "送りました。" },
 		]);
 
@@ -129,11 +129,11 @@ describe("the Owner's HTTP surface", () => {
 
 type Line = { role: string; kind: string; text: string };
 
-async function waitForLines(runtime: MuseRuntime, timeoutMs = 4000): Promise<Line[]> {
+async function waitForLines(runtime: PisenRuntime, timeoutMs = 4000): Promise<Line[]> {
 	const deadline = Date.now() + timeoutMs;
 	for (;;) {
 		const body = (await (await call(runtime, "/api/transcript")).json()) as { lines: Line[] };
-		const assistant = body.lines.filter((line) => line.role === "muse");
+		const assistant = body.lines.filter((line) => line.role === "pisen");
 		const idle = (await (await call(runtime, "/api/status")).json()) as { busy: boolean };
 		if (!idle.busy && assistant.length > 0) return body.lines;
 		if (Date.now() > deadline) throw new Error("transcript never settled");

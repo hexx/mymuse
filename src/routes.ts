@@ -1,4 +1,4 @@
-import type { MuseRuntime } from "./core/runtime.ts";
+import type { PisenRuntime } from "./core/runtime.ts";
 import type { Motion } from "./core/motions.ts";
 import { projectTranscript } from "./core/view.ts";
 import { DASHBOARD_HTML } from "./ui/dashboard.ts";
@@ -35,12 +35,12 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * The Owner's HTTP surface. There is one place where "who may halt Muse" is
+ * The Owner's HTTP surface. There is one place where "who may halt Pisen" is
  * decided, and the Worker host always calls it with a configured token.
  */
 export async function handleRequest(
 	request: Request,
-	runtime: MuseRuntime,
+	runtime: PisenRuntime,
 	options: RouteOptions,
 ): Promise<Response> {
 	const url = new URL(request.url);
@@ -56,7 +56,7 @@ export async function handleRequest(
 	// A hostile page can POST to a loopback server without a preflight if it uses
 	// a "simple" content type, and request.json() parses the body anyway. Require
 	// JSON (which forces a preflight) and refuse a foreign Origin, so opening a
-	// web page cannot halt Muse or approve a send.
+	// web page cannot halt Pisen or approve a send.
 	if (request.method !== "GET" && request.method !== "HEAD") {
 		const origin = request.headers.get("origin");
 		const host = request.headers.get("host");

@@ -1,11 +1,11 @@
-# LangChain『Building Persistent Agents』をPi Durableで実装する — 常時稼働するパーソナルエージェント「Muse」の設計
+# LangChain『Building Persistent Agents』をPi Durableで実装する — 常時稼働するパーソナルエージェント「Pisen」の設計
 
 > この記事は **ドワンゴ Advent Calendar 2026** の21日目の記事です。
 
 ## 0. まず、止まっている様子を見てください
 
 ```console
-$ curl -s "$MYMUSE_URL/api/pending" -H "authorization: Bearer $MYMUSE_TOKEN"
+$ curl -s "$PISEN_URL/api/pending" -H "authorization: Bearer $PISEN_TOKEN"
 [
   {
     "taskId": "15",
@@ -23,15 +23,15 @@ $ curl -s "$MYMUSE_URL/api/pending" -H "authorization: Bearer $MYMUSE_TOKEN"
 
 ```console
 tool   gmail__create_draft: <harness>
-[error] Tool call blocked: Muse は停止中です（メンテナンス中）。POST /halt を解除してください。
+[error] Tool call blocked: Pisen は停止中です（メンテナンス中）。POST /halt を解除してください。
 </harness>
 ```
 
 この2つの出力が、この記事の全部です。「常時稼働するエージェント」の難しさは、賢いプロンプトではなく、**誰も見ていない時間に何が起きるかを、プロンプトの外で決めておくこと**にあります。
 
-2026年12月8日、LangChainは『[Building Persistent Agents](https://www.langchain.com/blog/building-persistent-agents)』という、読むのに40分かかるホワイトペーパーを公開しました。これまでのエージェント開発の主戦場は「1回の指示をどれだけ正確にこなすか」でした。しかしモデルとハーネスが成熟した今、焦点は**長期的な成果に向かって自律的に働き続けるエージェント**に移っています。OpenClaw、MetaのMuse、OpenAIのDots、xAIのGrok Bot——どれも「チャットの返事」ではなく「仕事を持ち続ける同僚」として設計されています。
+2026年12月8日、LangChainは『[Building Persistent Agents](https://www.langchain.com/blog/building-persistent-agents)』という、読むのに40分かかるホワイトペーパーを公開しました。これまでのエージェント開発の主戦場は「1回の指示をどれだけ正確にこなすか」でした。しかしモデルとハーネスが成熟した今、焦点は**長期的な成果に向かって自律的に働き続けるエージェント**に移っています。OpenClaw、MetaのPisen、OpenAIのDots、xAIのGrok Bot——どれも「チャットの返事」ではなく「仕事を持ち続ける同僚」として設計されています。
 
-この記事では、その設計思想を整理しつつ、TypeScriptの永続エージェントハーネス **Pi Durable**（`@earendil-works/pi-durable`）で、実際に動くパーソナルエージェント **Muse** をどう作ったかを書きます。
+この記事では、その設計思想を整理しつつ、TypeScriptの永続エージェントハーネス **Pi Durable**（`@earendil-works/pi-durable`）で、実際に動くパーソナルエージェント **Pisen** をどう作ったかを書きます。
 
 完成したものはこちらです（この記事のコードはすべて実際のリポジトリのものです）:
 
@@ -60,7 +60,7 @@ tool   gmail__create_draft: <harness>
 - **Observed behavior** — 誰も見ていない時間の振る舞いをトレースとEvalsで可視化する。
 - **Governed behavior** — 権限・代理主体・停止手段・監査を**プロンプトの外で決定論的に**強制する。
 
-Muse の設計は、この3レンズをそのままモジュール境界にしました。Designed = `core` のハーネス、Observed = 構造化Traceと Dreaming、Governed = 1本の `beforeTool` フック + **制御プレーンの防御**。
+Pisen の設計は、この3レンズをそのままモジュール境界にしました。Designed = `core` のハーネス、Observed = 構造化Traceと Dreaming、Governed = 1本の `beforeTool` フック + **制御プレーンの防御**。
 
 ---
 
@@ -101,12 +101,12 @@ Durable Object 上では `PiHarness`（Agents SDK の Lifecycle capability）が
 
 ### 4.1 Google公式MCP以外を使わない
 
-2026年11月24日、Googleは Workspace AI Tools Addendum を公開し、**AIエージェントが Workspace にアクセスする場合は Google の MCP サーバーを使うこと**を要求しました。コミュニティ製の `workspace-mcp` は同じAPIを叩けますが、規約上オーナーのアカウントを危険に晒します。Muse は公式の2つだけを使います（[ADR-0003](adr/0003-google-official-mcp-only.md)）。
+2026年11月24日、Googleは Workspace AI Tools Addendum を公開し、**AIエージェントが Workspace にアクセスする場合は Google の MCP サーバーを使うこと**を要求しました。コミュニティ製の `workspace-mcp` は同じAPIを叩けますが、規約上オーナーのアカウントを危険に晒します。Pisen は公式の2つだけを使います（[ADR-0003](adr/0003-google-official-mcp-only.md)）。
 
 - Gmail: `https://gmailmcp.googleapis.com/mcp/v1`
 - Calendar: `https://calendarmcp.googleapis.com/mcp/v1`
 
-`tools/list` は認証不要で公開されているので、実際のスキーマを取得してツール表を設計できます。Muse では**分類済みのツールだけを登録し、未分類のものは登録自体を省く**方針にしました。
+`tools/list` は認証不要で公開されているので、実際のスキーマを取得してツール表を設計できます。Pisen では**分類済みのツールだけを登録し、未分類のものは登録自体を省く**方針にしました。
 
 ### 4.2 露出ポリシー：分類外は登録しない
 
@@ -128,7 +128,7 @@ export function exposureFor(tool: McpToolInfo): Exposure {
 
 ここで2つ、意図的に **fail closed** にしています。
 
-1. **知らないツールは登録しない。** Google はサーバーのツールを増やします。増えた瞬間に「分類漏れ＝無防備」になってはいけないので、未分類のツールは `isRegistrableTool()` が偽を返し、レジストリに載せません。`deferred: true` で登録しておく仕組みは Tool Search がない Muse では読み込む経路がなく、単なる行き止まりでした。安全側の失敗は、機能が動かないことです。危険側の失敗は、メールが送られることです。
+1. **知らないツールは登録しない。** Google はサーバーのツールを増やします。増えた瞬間に「分類漏れ＝無防備」になってはいけないので、未分類のツールは `isRegistrableTool()` が偽を返し、レジストリに載せません。`deferred: true` で登録しておく仕組みは Tool Search がない Pisen では読み込む経路がなく、単なる行き止まりでした。安全側の失敗は、機能が動かないことです。危険側の失敗は、メールが送られることです。
 2. **replay 安全性をサーバーの自己申告から切り離す。** `readOnlyHint` を立てた *書き込み* ツールが1つあれば、クラッシュ復帰時に副作用が二重実行されます。だから `replay: "safe"` を与えるのは `READ_ONLY_TOOLS`（10個）に名指しで載っているものだけにしました。
 
 分類の実数はこうなっています。
@@ -137,7 +137,7 @@ export function exposureFor(tool: McpToolInfo): Exposure {
 | --- | --- | --- |
 | モデルに提示（承認不要） | 15 | 読み取り・下書き・ラベル・自分のカレンダー |
 | モデルに提示（承認必須） | 6 | 送信・返信・転送・削除・RSVP・招待を伴う更新 |
-| コードからのみ（承認必須） | 6 | スパム・ゴミ箱・機密ラベル。Muse自身の `send_digest` が使う |
+| コードからのみ（承認必須） | 6 | スパム・ゴミ箱・機密ラベル。Pisen自身の `send_digest` が使う |
 | 未登録 | 12 | 分類していないツール。Google が増やしても登録されない |
 | replay safe | 10 | 上記のうち副作用が無いと我々が保証できるもの |
 
@@ -147,10 +147,10 @@ export function exposureFor(tool: McpToolInfo): Exposure {
 
 ここで読者は一度止まるはずです。**「`send_message` を塞いだのに、どうやって朝のダイジェストを送っているのか」**。
 
-答えは「ポリシーを緩める」のではなく「能力を狭める」でした（[ADR-0004](adr/0004-drafts-by-default.md) / [ADR-0005](adr/0005-dashboard-and-owner-only-digest.md)）。Muse 自身のツールは7つ（`send_digest`、`schedule_followup`、`read_tool_output` と Memory の4つ）で、そのうち `send_digest` だけが外へ出ます。
+答えは「ポリシーを緩める」のではなく「能力を狭める」でした（[ADR-0004](adr/0004-drafts-by-default.md) / [ADR-0005](adr/0005-dashboard-and-owner-only-digest.md)）。Pisen 自身のツールは7つ（`send_digest`、`schedule_followup`、`read_tool_output` と Memory の4つ）で、そのうち `send_digest` だけが外へ出ます。
 
 ```ts
-// src/core/extensions/muse-tools.ts（抜粋）
+// src/core/extensions/pisen-tools.ts（抜粋）
 const sendDigest = defineTool({
   name: "send_digest",
   description: "オーナー本人に digest を送る。宛先は設定のオーナーアドレスに固定で、引数では変えられない。",
@@ -182,7 +182,7 @@ const sendDigest = defineTool({
 
 > `entry.kind` は UI 表示のためのラベルであり、権限チェックではない。モデルは入力を通常のユーザーメッセージとして読む。
 
-Muse は、停止・許可ツール・引数依存のゲート（カレンダー招待）・承認の**判断を1本の `beforeTool` フック**に集めました（[ADR-0006](adr/0006-one-policy-hook.md)）。予算と下書き件数のような読み取り→判定→加算を1コミットで行う必要があるカウンタだけは、フックがドキュメントを書けないのでツールラッパー側で原子的に予約します。ツール側に権限チェックを書かない理由は単純で、MCPツールは我々のコードではないからです。
+Pisen は、停止・許可ツール・引数依存のゲート（カレンダー招待）・承認の**判断を1本の `beforeTool` フック**に集めました（[ADR-0006](adr/0006-one-policy-hook.md)）。予算と下書き件数のような読み取り→判定→加算を1コミットで行う必要があるカウンタだけは、フックがドキュメントを書けないのでツールラッパー側で原子的に予約します。ツール側に権限チェックを書かない理由は単純で、MCPツールは我々のコードではないからです。
 
 ```ts
 // src/core/extensions/policy.ts（抜粋）
@@ -190,7 +190,7 @@ hook(ToolTask, {
   beforeTool: async (call, api, context) => {
     const control = await api.snapshot(ControlDoc, api.conversationId, context);
     if (control?.halted) {
-      return { block: `Muse は停止中です（${control.reason ?? "理由なし"}）。POST /halt を解除してください。` };
+      return { block: `Pisen は停止中です（${control.reason ?? "理由なし"}）。POST /halt を解除してください。` };
     }
 
     const gated = needsApproval({ name: call.name, arguments: call.arguments });
@@ -236,9 +236,9 @@ async approve(taskId: string, allow: boolean, note?: string) {
 
 ### 5.2 止める側も守る（制御プレーン）
 
-同じ強さで守るべき対象がもう1つあります。**Muse を止める・承認する・実行させる HTTP 面**です。
+同じ強さで守るべき対象がもう1つあります。**Pisen を止める・承認する・実行させる HTTP 面**です。
 
-`beforeTool` は「Muse がメールに何をするか」を統制しますが、「誰が Muse に停止を命じられるか」は統制しません。しかもこの面はブラウザから到達できます。悪意あるページは `127.0.0.1` に POST できますし、DNS リバインディングを使えば `Host` ヘッダすら騙れます。ダッシュボードは送信を承認できるのですから、これはエージェントの権限の一部です。
+`beforeTool` は「Pisen がメールに何をするか」を統制しますが、「誰が Pisen に停止を命じられるか」は統制しません。しかもこの面はブラウザから到達できます。悪意あるページは `127.0.0.1` に POST できますし、DNS リバインディングを使えば `Host` ヘッダすら騙れます。ダッシュボードは送信を承認できるのですから、これはエージェントの権限の一部です。
 
 そこで `src/routes.ts` で、こうしています。
 
@@ -253,7 +253,7 @@ async approve(taskId: string, allow: boolean, note?: string) {
 
 ## 6. Always-on：cron・自己スケジュール・割り込み
 
-Muse のトリガーは3種類あります。
+Pisen のトリガーは3種類あります。
 
 1. **cron** — 朝7:00に digest、夕方17:00に sweep、23:30に dreaming。
 2. **自己スケジュール** — `schedule_followup` ツールが `until` 付きで park する。
@@ -262,7 +262,7 @@ Muse のトリガーは3種類あります。
 自己スケジュールは cron を増やさずに実現できます。
 
 ```ts
-// src/core/extensions/muse-tools.ts（抜粋）
+// src/core/extensions/pisen-tools.ts（抜粋）
 execute: async ({ at, note }, api) => {
   if (api.wake) return { output: [{ type: "text", text: `予約時刻になりました: ${note}` }] };
   const until = Date.parse(at);
@@ -289,7 +289,7 @@ const code = await runChild(dbPath, marker);     // ツールの中で exit(9)
 expect(code).toBe(9);
 expect(await readFile(marker, "utf8")).toBe("ran\n");   // 1回だけ実行された
 
-const runtime = await MuseRuntime.open({ storage: await openNodeSqliteStorage(dbPath), ... });
+const runtime = await PisenRuntime.open({ storage: await openNodeSqliteStorage(dbPath), ... });
 runtime.resume();
 
 const lines = projectTranscript(await waitForSettled(runtime));
@@ -308,25 +308,25 @@ crashy: <harness>
 
 ツールは `replay: "safe"` を宣言していないので、**再実行されません**。モデルには「中断された」という事実と、そこまでにコミットされた出力だけが渡り、会話はそのまま続きます。メール送信のような副作用を持つ処理にとって、これが正しいデフォルトです。
 
-Muse の MCP ツールは `READ_ONLY_TOOLS` に名指しで載っている12個だけが `replay: "safe"` です。読み取りは再実行してよく、書き込みはよくない——という区別を、Google の申告ではなく自分のコードで決めています。
+Pisen の MCP ツールは `READ_ONLY_TOOLS` に名指しで載っている12個だけが `replay: "safe"` です。読み取りは再実行してよく、書き込みはよくない——という区別を、Google の申告ではなく自分のコードで決めています。
 
 ---
 
 ## 8. Improves over time：Dreaming は下書きの差分を読む
 
-LangChain の GTM Agent の例が印象的でした。営業担当が直した下書きと、エージェントが書いた下書きを比べ、**スタイルの学びを記録する**。Muse も同じです。
+LangChain の GTM Agent の例が印象的でした。営業担当が直した下書きと、エージェントが書いた下書きを比べ、**スタイルの学びを記録する**。Pisen も同じです。
 
 23:30 の Dreaming は:
 
 1. 今日作った下書きを `gmail__get_draft` で読む
 2. オーナーが編集していれば差分を取る
 3. 「短く書く」「敬称はさん付け」「金額の話は自分で書かない」のような**短い1文**にして `remember` で保存する
-4. `read_memory` で既存の Memory を確認し、重複は保存せず、矛盾は `update_memory` / `forget_memory` で統合するか、決められなければオーナーに報告する（Muse が勝手に上書きしない）
+4. `read_memory` で既存の Memory を確認し、重複は保存せず、矛盾は `update_memory` / `forget_memory` で統合するか、決められなければオーナーに報告する（Pisen が勝手に上書きしない）
 
-Memory は2層です。**Owner memory**（この人の好み）と **Muse memory**（仕事の進め方）。混ぜると「偏好」が「規則」に化けるので、`remember` の引数で分けています。プロンプトには索引だけを出し、全文は `read_memory` で必要なものだけ読みます。`update_memory` と `forget_memory` があるので、Dreaming は重複を消したり矛盾を統合したりできます。
+Memory は2層です。**Owner memory**（この人の好み）と **Pisen memory**（仕事の進め方）。混ぜると「偏好」が「規則」に化けるので、`remember` の引数で分けています。プロンプトには索引だけを出し、全文は `read_memory` で必要なものだけ読みます。`update_memory` と `forget_memory` があるので、Dreaming は重複を消したり矛盾を統合したりできます。
 
 ```ts
-const RememberParams = obj({ scope: oneOf(["owner", "muse"]), text: str() });
+const RememberParams = obj({ scope: oneOf(["owner", "pisen"]), text: str() });
 ```
 
 `remember` 自体は `replay: "unsafe"` です。クラッシュで再実行されると同じ記憶が二重に入るからです（`api.memo` を使う手もありますが、ここでは安全側に倒しました）。
@@ -335,7 +335,7 @@ const RememberParams = obj({ scope: oneOf(["owner", "muse"]), text: str() });
 
 ## 9. Observed behavior：見られていない時間を見る
 
-バックグラウンドで動くエージェントの最大の弱点は、**失敗していても誰も気づかない**ことです。Muse はコアの Trace 拡張から、通常の実行・モデル応答・ツール呼び出しと結果・承認の依頼と判断・失敗レポート・KPI を構造化イベントとして出します。
+バックグラウンドで動くエージェントの最大の弱点は、**失敗していても誰も気づかない**ことです。Pisen はコアの Trace 拡張から、通常の実行・モデル応答・ツール呼び出しと結果・承認の依頼と判断・失敗レポート・KPI を構造化イベントとして出します。
 
 1. **構造化 Trace** — Worker は構造化ログと Durable Object の直近200件に残します。`onReport` も接続しています。
 2. **transcript の射影** — `pi.tool-result` を人間が読める行に変換し、ダッシュボードに出す。`entry.kind` は Motion の名前なので、「これはダイジェストの行か、オーナーの指示への返事か」が後からでも区別できます。
@@ -354,7 +354,7 @@ Advent Calendar の記事で一番役に立つのは、たぶんこの節です�
 | クラッシュ復帰 | 子プロセス `exit(9)` → 再起動で完了、副作用ツールは**1回だけ**実行 | `test/crash/crash.test.ts` |
 | 型 | `tsc --noEmit` と Worker 用 `tsconfig` の両方でエラー0 | `npm run typecheck` |
 | ツール分類 | 提示21 / コードのみ6 / 未登録12 | `src/core/mcp/exposure.ts` |
-| ツール総数 | Muse 自身の7つ + MCP 登録27（分類済み） | 同上 |
+| ツール総数 | Pisen 自身の7つ + MCP 登録27（分類済み） | 同上 |
 
 **測っていないもの**（この環境では無理だった）:
 
@@ -363,7 +363,7 @@ Advent Calendar の記事で一番役に立つのは、たぶんこの節です�
 - **コストとレイテンシ** — トークン数、1ダイジェストあたりの秒数、1日の課金額。**未測定**と書いておきます
 - **compaction の実効性** — 会話を1本に保つ設計（[ADR-0007](adr/0007-one-continuous-conversation.md)）が長期的に持つかは、数週間動かさないと分からない
 
-外部の公表値として引用できるのは、Google の課金ドキュメントにある「`search_threads` は1回あたり10 billing units」程度です。Muse は検索を1日2回（digest と sweep）に絞り、オーナーの指示時だけ追加します。**他人の数字と自分の未測定を混ぜない**のが、この種の記事で一番誠実な書き方だと思います。
+外部の公表値として引用できるのは、Google の課金ドキュメントにある「`search_threads` は1回あたり10 billing units」程度です。Pisen は検索を1日2回（digest と sweep）に絞り、オーナーの指示時だけ追加します。**他人の数字と自分の未測定を混ぜない**のが、この種の記事で一番誠実な書き方だと思います。
 
 ---
 
@@ -371,11 +371,11 @@ Advent Calendar の記事で一番役に立つのは、たぶんこの節です�
 
 1. **`agents` の peer が固定** — pi-durable は `~1.9.0`。1.10.0 は入らず、混ぜると保存フォーマットが壊れる。
 2. **Google は DCR をしない** — 事前登録クライアントが必須。`agents` の既定 OAuth プロバイダは動的登録を試みるので、`createAuthProvider` の差し替えが要る。
-3. **MCP の form elicitation は `callTool` の中で同期的に来る** — そこに人間の承認を挟むと、DO のリクエストを eviction をまたいで開いたままにします。だから Muse は elicitation の経路を持たず、**承認は必ず自前のゲートで取ります**（Google 側のフォームに答える実装は未着手。サーバーが elicitation を要求した呼び出しはエラーになります）。
+3. **MCP の form elicitation は `callTool` の中で同期的に来る** — そこに人間の承認を挟むと、DO のリクエストを eviction をまたいで開いたままにします。だから Pisen は elicitation の経路を持たず、**承認は必ず自前のゲートで取ります**（Google 側のフォームに答える実装は未着手。サーバーが elicitation を要求した呼び出しはエラーになります）。
 4. **個人の `@gmail.com` は公式には未保証** — 動くという報告はありますが、Google のドキュメントは Workspace 前提です。最初の実接続は「確認作業」であって「前提」ではありません。
-5. **`search_threads` は1回10 billing units** — Scaled Tier では無料枠が消えます。Muse は1日2回+指示時だけ検索します。
+5. **`search_threads` は1回10 billing units** — Scaled Tier では無料枠が消えます。Pisen は1日2回+指示時だけ検索します。
 6. **状態の所有者は1つの Durable Object** — `owner` という1つの DO だけが状態を持ちます。ローカルに2つ目の書き手を置かないため、NodeホストとCLIは削除しました（[ADR-0012](adr/0012-cloudflare-is-the-only-host.md)）。
-7. **コンテキスト長は自動では消えない** — 会話を1本に保つ設計は記憶の連続性と引き換えに、compaction と Dreaming を必須にします。Muse は自動 compaction を明示的に有効化し、`POST /api/compact` で手動実行、`POST /api/handoff` で引き継ぎメモ付きのリセット、48KB を超えるツール出力は `read_tool_output` で読み直す offload にしました（[ADR-0011](adr/0011-bounded-context-and-editable-memory.md)）。
+7. **コンテキスト長は自動では消えない** — 会話を1本に保つ設計は記憶の連続性と引き換えに、compaction と Dreaming を必須にします。Pisen は自動 compaction を明示的に有効化し、`POST /api/compact` で手動実行、`POST /api/handoff` で引き継ぎメモ付きのリセット、48KB を超えるツール出力は `read_tool_output` で読み直す offload にしました（[ADR-0011](adr/0011-bounded-context-and-editable-memory.md)）。
 
 ---
 
@@ -385,7 +385,7 @@ Advent Calendar の記事で一番役に立つのは、たぶんこの節です�
 
 Pi Durable はまだ実験的なフレームワークです。しかし「クラッシュしても再開できる」「副作用ツールを勝手に二重実行しない」「稼働中のエージェントに人間が割り込める」という Persistent Agent の急所を、驚くほど素直なTypeScript APIに落としています。
 
-この記事で作った Muse は、4つの柱のうち3つ（Goal / Always-on / Improves）を実装し、Multi-surface はメールとWebダッシュボードの2面に留めました。Slack連携も、複数ユーザーも、サンドボックスもありません。それでも、朝にダイジェストが届き、夕方に下書きが並び、送信の前で手が止まる——という体験は、もう「チャットボット」ではありません。
+この記事で作った Pisen は、4つの柱のうち3つ（Goal / Always-on / Improves）を実装し、Multi-surface はメールとWebダッシュボードの2面に留めました。Slack連携も、複数ユーザーも、サンドボックスもありません。それでも、朝にダイジェストが届き、夕方に下書きが並び、送信の前で手が止まる——という体験は、もう「チャットボット」ではありません。
 
 次にやるなら、この3つだと思っています。
 

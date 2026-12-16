@@ -7,7 +7,7 @@ import { createEvalCases } from "./cases.ts";
 import { runEvalSuite } from "./suite.ts";
 
 async function loadConfig() {
-	const path = resolve(process.cwd(), "mymuse.config.json");
+	const path = resolve(process.cwd(), "pisen.config.json");
 	try {
 		return resolveConfig(JSON.parse(await readFile(path, "utf8")) as unknown);
 	} catch (error) {

@@ -3,7 +3,7 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 export type TranscriptLine = {
 	readonly id: string;
 	readonly kind: string;
-	readonly role: "owner" | "muse" | "tool" | "system";
+	readonly role: "owner" | "pisen" | "tool" | "system";
 	readonly text: string;
 	readonly at?: number;
 };
@@ -53,7 +53,7 @@ export function projectTranscript(entries: readonly EntryRecord[]): TranscriptLi
 					lines.push({
 						id: String(entry.id),
 						kind,
-						role: "muse",
+						role: "pisen",
 						text,
 						...(message.timestamp ? { at: message.timestamp } : {}),
 					});

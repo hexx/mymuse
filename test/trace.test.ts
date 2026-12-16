@@ -2,15 +2,15 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
-import { MuseRuntime } from "../src/core/runtime.ts";
+import { PisenRuntime } from "../src/core/runtime.ts";
 import type { TraceEvent } from "../src/core/trace.ts";
 import { scriptedModel, type ScriptedTurn } from "../src/testing/scripted-model.ts";
 import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
 
-async function openMuse(turns: ScriptedTurn[], sink?: (event: TraceEvent) => void | Promise<void>) {
+async function openPisen(turns: ScriptedTurn[], sink?: (event: TraceEvent) => void | Promise<void>) {
 	const google = new FakeGoogle(defaultFixtures());
 	const scripted = scriptedModel(turns);
-	const runtime = await MuseRuntime.open({
+	const runtime = await PisenRuntime.open({
 		config: resolveConfig({
 			owner: { name: "Hexx", email: "owner@example.com" },
 			model: { id: "scripted-turn" },
@@ -27,7 +27,7 @@ async function openMuse(turns: ScriptedTurn[], sink?: (event: TraceEvent) => voi
 describe("structured traces", () => {
 	it("records a normal run, its tools, and the unanswered-thread KPI", async () => {
 		const events: TraceEvent[] = [];
-		const { runtime } = await openMuse(
+		const { runtime } = await openPisen(
 			[
 				{ toolCalls: [{ name: "gmail__search_threads", arguments: { query: "in:inbox" } }] },
 				{ text: "1件です。" },
@@ -71,7 +71,7 @@ describe("structured traces", () => {
 
 	it("records an Approval request, the Owner's answer, and the decision", async () => {
 		const events: TraceEvent[] = [];
-		const { runtime, google } = await openMuse(
+		const { runtime, google } = await openPisen(
 			[
 				{ toolCalls: [{ name: "gmail__send_message", arguments: { draftId: "draft-1" } }] },
 				{ text: "送りました。" },

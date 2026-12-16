@@ -7,7 +7,7 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
-import { todayIn, type MuseConfig } from "../config.ts";
+import { todayIn, type PisenConfig } from "../config.ts";
 import { DraftsDoc, ToolOutputDoc } from "../documents.ts";
 import type { McpContent, McpToolInfo, ToolSource } from "./contract.ts";
 import { exposureFor, isRegistrableTool } from "./exposure.ts";
@@ -63,7 +63,7 @@ function headByBytes(text: string, maxBytes: number): string {
  * the same document before execution, but only this commit-protected read and
  * increment is the hard cap when two draft calls arrive together.
  */
-async function reserveDraft(config: MuseConfig, api: ToolExecutionApi, context: Context): Promise<void> {
+async function reserveDraft(config: PisenConfig, api: ToolExecutionApi, context: Context): Promise<void> {
 	await api.commit(async (tx) => {
 		const drafts = await tx.doc(DraftsDoc, api.conversationId);
 		const day = todayIn(config.timezone, api.now());
@@ -144,7 +144,7 @@ async function offloadIfLarge(
 	};
 }
 
-function toRegistration(tool: McpToolInfo, source: ToolSource, config: MuseConfig): ToolRegistration | undefined {
+function toRegistration(tool: McpToolInfo, source: ToolSource, config: PisenConfig): ToolRegistration | undefined {
 	const exposure = exposureFor(tool);
 	if (!isRegistrableTool(tool, exposure)) return undefined;
 
@@ -176,13 +176,13 @@ function toRegistration(tool: McpToolInfo, source: ToolSource, config: MuseConfi
 }
 
 /**
- * One pi extension holding every tool both MCP servers expose that Muse has
+ * One pi extension holding every tool both MCP servers expose that Pisen has
  * classified. The exposure policy decides which of them the model sees; the
  * rest stay reachable from code so a guarded tool can call them.
  */
 export async function createMcpExtension(
 	sources: readonly ToolSource[],
-	config: MuseConfig,
+	config: PisenConfig,
 ): Promise<Extension> {
 	const tools: ToolRegistration[] = [];
 	for (const source of sources) {
@@ -191,5 +191,5 @@ export async function createMcpExtension(
 			if (registration) tools.push(registration);
 		}
 	}
-	return defineExtension({ name: "muse.mcp", tools });
+	return defineExtension({ name: "pisen.mcp", tools });
 }

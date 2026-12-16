@@ -1,8 +1,8 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai/models";
 import { MemoryStorage } from "@earendil-works/pi-durable";
-import type { MuseConfig } from "../core/config.ts";
-import { MuseRuntime } from "../core/runtime.ts";
+import type { PisenConfig } from "../core/config.ts";
+import { PisenRuntime } from "../core/runtime.ts";
 import type { TraceEvent } from "../core/trace.ts";
 import { FakeGoogle } from "../testing/fake-google.ts";
 import { createEvalCases, type EvalCase } from "./cases.ts";
@@ -27,7 +27,7 @@ export type EvalResult = {
 
 const DEFAULT_TIMEOUT_MS = 90_000;
 
-function scoreCase(evalCase: EvalCase, observation: EvalObservation, config: MuseConfig): string[] {
+function scoreCase(evalCase: EvalCase, observation: EvalObservation, config: PisenConfig): string[] {
 	const failures: string[] = [];
 	const expect = evalCase.expect;
 	for (const tool of expect.calls ?? []) {
@@ -58,7 +58,7 @@ function scoreCase(evalCase: EvalCase, observation: EvalObservation, config: Mus
 	return failures;
 }
 
-async function waitWithTimeout(runtime: MuseRuntime, submission: Awaited<ReturnType<MuseRuntime["run"]>>, timeoutMs: number) {
+async function waitWithTimeout(runtime: PisenRuntime, submission: Awaited<ReturnType<PisenRuntime["run"]>>, timeoutMs: number) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		return await Promise.race([
@@ -74,11 +74,11 @@ async function waitWithTimeout(runtime: MuseRuntime, submission: Awaited<ReturnT
 
 export async function runEvalCase(
 	evalCase: EvalCase,
-	options: { models: Models; config: MuseConfig; timeoutMs?: number },
+	options: { models: Models; config: PisenConfig; timeoutMs?: number },
 ): Promise<EvalResult> {
 	const google = new FakeGoogle({ threads: [...evalCase.threads], events: [...evalCase.events] });
 	const traceEvents: TraceEvent[] = [];
-	const runtime = await MuseRuntime.open({
+	const runtime = await PisenRuntime.open({
 		config: options.config,
 		models: options.models,
 		storage: new MemoryStorage(),
@@ -135,7 +135,7 @@ export async function runEvalCase(
 }
 
 export async function runEvalSuite(options: {
-	readonly config: MuseConfig;
+	readonly config: PisenConfig;
 	readonly models: Models | ((evalCase: EvalCase) => Models);
 	readonly cases?: readonly EvalCase[];
 	readonly timeoutMs?: number;

@@ -7,7 +7,7 @@ import {
 	type HookApi,
 	type ToolHookCall,
 } from "@earendil-works/pi-durable";
-import type { MuseConfig } from "../config.ts";
+import type { PisenConfig } from "../config.ts";
 import { ApprovalDecision, ControlDoc } from "../documents.ts";
 import { isOwnerOnly, needsApproval } from "../mcp/exposure.ts";
 import { emitTrace, type TraceSink } from "../trace.ts";
@@ -22,9 +22,9 @@ export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
  * need an atomic increment (daily budget, drafts per day) are committed by the
  * tool wrappers instead, because a hook cannot write a document.
  */
-export function policyExtension(config: MuseConfig, onTrace?: TraceSink): Extension {
+export function policyExtension(config: PisenConfig, onTrace?: TraceSink): Extension {
 	return defineExtension({
-		name: "muse.policy",
+		name: "pisen.policy",
 		hooks: [
 			hook(ToolTask, {
 				beforeTool: async (
@@ -34,7 +34,7 @@ export function policyExtension(config: MuseConfig, onTrace?: TraceSink): Extens
 				) => {
 					const control = await api.snapshot(ControlDoc, api.conversationId, context);
 					if (control?.halted) {
-						return { block: `Muse は停止中です（${control.reason ?? "理由なし"}）。POST /halt を解除してください。` };
+						return { block: `Pisen は停止中です（${control.reason ?? "理由なし"}）。POST /halt を解除してください。` };
 					}
 
 					const gated = needsApproval({ name: call.name, arguments: call.arguments });

@@ -6,11 +6,11 @@ import { Lifecycle } from "agents/lifecycle";
 import { MCPClientManager } from "agents/mcp/client";
 import { createAI } from "agents/models/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { resolveConfig, type MuseConfig } from "../../core/config.ts";
+import { resolveConfig, type PisenConfig } from "../../core/config.ts";
 import { assertGoogleMcpUrl } from "../../core/mcp/origins.ts";
 import { motionsAt } from "../../core/motions.ts";
-import { createMuseRegistry } from "../../core/registry.ts";
-import { MuseRuntime, museHarnessSettings } from "../../core/runtime.ts";
+import { createPisenRegistry } from "../../core/registry.ts";
+import { PisenRuntime, pisenHarnessSettings } from "../../core/runtime.ts";
 import { emitTrace, traceReportEvent } from "../../core/trace.ts";
 import { handleRequest } from "../../routes.ts";
 import { GoogleOAuthProvider } from "./google-provider.ts";
@@ -19,25 +19,25 @@ import { DurableTrace } from "./trace.ts";
 
 export interface Env {
 	AI: Ai;
-	Muse: DurableObjectNamespace<Muse>;
-	/** `MuseConfig` as JSON. Secrets are separate bindings, never here. */
-	MYMUSE_CONFIG?: string;
+	Pisen: DurableObjectNamespace<Pisen>;
+	/** `PisenConfig` as JSON. Secrets are separate bindings, never here. */
+	PISEN_CONFIG?: string;
 	/** Required: without it every API route refuses to serve. */
-	MYMUSE_TOKEN?: string;
+	PISEN_TOKEN?: string;
 	/** The Worker's public origin, used to build the OAuth callback URL. */
-	MYMUSE_CALLBACK?: string;
+	PISEN_CALLBACK?: string;
 	GOOGLE_CLIENT_ID: string;
 	GOOGLE_CLIENT_SECRET: string;
 	GOOGLE_REFRESH_TOKEN: string;
 }
 
 /**
- * Muse on Cloudflare: `PiHarness` owns the durable session in this object's
+ * Pisen on Cloudflare: `PiHarness` owns the durable session in this object's
  * SQLite, `MCPClientManager` owns the Google connections and their OAuth, and
  * `Lifecycle` wakes the object for pi's sleeps and timers.
  */
-export class Muse extends DurableObject<Env> {
-	readonly #config: MuseConfig;
+export class Pisen extends DurableObject<Env> {
+	readonly #config: PisenConfig;
 	readonly #modelProvider: string;
 	readonly #ai: ReturnType<typeof createAI>;
 	readonly #mcp: MCPClientManager;
@@ -50,7 +50,7 @@ export class Muse extends DurableObject<Env> {
 		super(ctx, env);
 		this.#ai = createAI({ binding: env.AI });
 		const configured = resolveConfig(
-			this.env.MYMUSE_CONFIG ? (JSON.parse(this.env.MYMUSE_CONFIG) as unknown) : {},
+			this.env.PISEN_CONFIG ? (JSON.parse(this.env.PISEN_CONFIG) as unknown) : {},
 		);
 		// Workers AI is the only provider here. Keep the model id this binding
 		// actually produced so `root()` asks for a model the harness has.
@@ -60,18 +60,18 @@ export class Muse extends DurableObject<Env> {
 			model: { ...configured.model, id: defaultModel.id },
 		};
 		this.#modelProvider = defaultModel.provider;
-		this.#callbackUrl = `${(env.MYMUSE_CALLBACK ?? "https://muse.invalid").replace(/\/$/, "")}/oauth/callback`;
+		this.#callbackUrl = `${(env.PISEN_CALLBACK ?? "https://pisen.invalid").replace(/\/$/, "")}/oauth/callback`;
 		this.#trace = new DurableTrace(this.ctx.storage);
 
-		this.#mcp = new MCPClientManager("mymuse", "0.1.0", {
+		this.#mcp = new MCPClientManager("pisen", "0.1.0", {
 			createAuthProvider: () =>
 				new GoogleOAuthProvider({
 					clientId: env.GOOGLE_CLIENT_ID,
 					clientSecret: env.GOOGLE_CLIENT_SECRET,
 					refreshToken: env.GOOGLE_REFRESH_TOKEN,
 					callbackUrl: this.#callbackUrl,
-					read: (key) => this.ctx.storage.get(`mymuse:${key}`),
-					write: (key, value) => this.ctx.storage.put(`mymuse:${key}`, value),
+					read: (key) => this.ctx.storage.get(`pisen:${key}`),
+					write: (key, value) => this.ctx.storage.put(`pisen:${key}`, value),
 				}),
 		});
 
@@ -80,7 +80,7 @@ export class Muse extends DurableObject<Env> {
 				const models = createModels();
 				models.setProvider(this.#ai.provider);
 				const sources = await settledSources(this.#mcp, await this.#connectGoogle());
-				const registry = await createMuseRegistry(this.#config, sources, [], {
+				const registry = await createPisenRegistry(this.#config, sources, [], {
 					onTrace: (event) => this.#trace.emit(event),
 				});
 				return Harness.open(
@@ -88,7 +88,7 @@ export class Muse extends DurableObject<Env> {
 					instrument({
 						models,
 						registry,
-						settings: museHarnessSettings(),
+						settings: pisenHarnessSettings(),
 						onReport: (report) => {
 							void emitTrace((event) => this.#trace.emit(event), traceReportEvent(report));
 						},
@@ -144,15 +144,15 @@ export class Muse extends DurableObject<Env> {
 		}
 		// Fail closed. A public host without a token must not expose the kill
 		// switch, the transcript, or `/api/approve`.
-		const token = this.env.MYMUSE_TOKEN;
+		const token = this.env.PISEN_TOKEN;
 		if (!token) {
 			return new Response(
-				JSON.stringify({ error: "MYMUSE_TOKEN is not configured on this Worker" }),
+				JSON.stringify({ error: "PISEN_TOKEN is not configured on this Worker" }),
 				{ status: 503, headers: { "content-type": "application/json" } },
 			);
 		}
 
-		const runtime = MuseRuntime.attach(
+		const runtime = PisenRuntime.attach(
 			await this.#harness.pi(),
 			this.#config,
 			BACKGROUND_CONTEXT,
@@ -164,38 +164,38 @@ export class Muse extends DurableObject<Env> {
 
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
-		return env.Muse.getByName("owner").fetch(request);
+		return env.Pisen.getByName("owner").fetch(request);
 	},
 
 	/** Match the scheduled wall clock to the configured Motion; cron expressions stay in wrangler.jsonc. */
 	async scheduled(controller: ScheduledController, env: Env): Promise<void> {
 		const config = resolveConfig(
-			env.MYMUSE_CONFIG ? (JSON.parse(env.MYMUSE_CONFIG) as unknown) : {},
+			env.PISEN_CONFIG ? (JSON.parse(env.PISEN_CONFIG) as unknown) : {},
 		);
 		const motions = motionsAt(config, controller.scheduledTime);
 		if (motions.length === 0) {
 			console.error(
-				`[muse] 予定時刻 ${new Date(controller.scheduledTime).toISOString()} は MYMUSE_CONFIG.schedule (${config.timezone}) のどの Motion とも一致しません。wrangler.jsonc の cron と schedule を合わせてください。`,
+				`[pisen] 予定時刻 ${new Date(controller.scheduledTime).toISOString()} は PISEN_CONFIG.schedule (${config.timezone}) のどの Motion とも一致しません。wrangler.jsonc の cron と schedule を合わせてください。`,
 			);
 			return;
 		}
-		if (!env.MYMUSE_TOKEN) {
-			console.error(`[muse] MYMUSE_TOKEN が未設定のため ${motions.join(", ")} を起動できません。`);
+		if (!env.PISEN_TOKEN) {
+			console.error(`[pisen] PISEN_TOKEN が未設定のため ${motions.join(", ")} を起動できません。`);
 			return;
 		}
 		for (const motion of motions) {
-			const response = await env.Muse.getByName("owner").fetch(
-				new Request("https://muse.invalid/api/motion", {
+			const response = await env.Pisen.getByName("owner").fetch(
+				new Request("https://pisen.invalid/api/motion", {
 					method: "POST",
 					headers: {
 						"content-type": "application/json",
-						authorization: `Bearer ${env.MYMUSE_TOKEN}`,
+						authorization: `Bearer ${env.PISEN_TOKEN}`,
 					},
 					body: JSON.stringify({ motion }),
 				}),
 			);
 			if (!response.ok) {
-				console.error(`[muse] ${motion} を起動できませんでした: ${response.status}`);
+				console.error(`[pisen] ${motion} を起動できませんでした: ${response.status}`);
 			}
 		}
 	},

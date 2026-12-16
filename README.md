@@ -1,10 +1,10 @@
-# mymuse
+# pisen
 
-**Muse** — a persistent personal agent for Gmail and Google Calendar, built on
+**Pisen** — a persistent personal agent for Gmail and Google Calendar, built on
 [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) and the
 [Cloudflare Agents SDK](https://developers.cloudflare.com/agents/).
 
-Muse owns one outcome: **no email that deserves an answer goes unanswered for
+Pisen owns one outcome: **no email that deserves an answer goes unanswered for
 more than a day.** It wakes on its own schedule, drafts replies, briefs the
 Owner before meetings, asks before anything irreversible, and folds what it
 learns back into memory.
@@ -27,12 +27,12 @@ superseding [ADR-0001](./docs/adr/0001-two-hosts-one-core.md). Durability is
 *observed* by a test harness that opens pi-durable's SQLite storage and kills the
 process inside a tool call; production runs in a Durable Object.
 
-### What bounds Muse
+### What bounds Pisen
 
 | Rule | Where it is enforced |
 | --- | --- |
 | Drafts by default; sending, deleting, trashing need an Approval | `hook(ToolTask, { beforeTool })` in `src/core/extensions/policy.ts` |
-| The Owner's own address is the only recipient Muse may mail unattended | `isOwnerOnly()` in `src/core/mcp/exposure.ts` |
+| The Owner's own address is the only recipient Pisen may mail unattended | `isOwnerOnly()` in `src/core/mcp/exposure.ts` |
 | `send_message`, `reply`, `forward`, `delete_event`, `update_event`, `respond_to_event` are offered but gated by Approval; spam/trash/sensitive-label tools are never offered | the exposure table, same file |
 | Creating a calendar event is allowed, but inviting attendees needs an Approval | the same hook, via `needsApproval()` |
 | Halting and Approval decisions | the same hook, read from documents on every call; `halt()` also aborts running and parked tasks |
@@ -64,13 +64,13 @@ The dashboard at `/` and the JSON API under `/api/` are the control plane:
 - `GET /api/status`, `/api/transcript`, `/api/pending`
 - `POST /api/say`, `/api/motion`, `/api/approve`, `/api/compact`, `/api/handoff`, `/api/halt`, `/api/resume`
 
-Every API route requires `Authorization: Bearer $MYMUSE_TOKEN`. `/` (the
+Every API route requires `Authorization: Bearer $PISEN_TOKEN`. `/` (the
 dashboard shell, where the token is entered) and `/api/health` are public.
 
-## What Muse actually does
+## What Pisen actually does
 
 - **Digest** — 07:00 local. Today's calendar plus every Unanswered thread, each
-  with who asked, what they need, and what Muse recommends. Sent to the Owner.
+  with who asked, what they need, and what Pisen recommends. Sent to the Owner.
 - **Sweep** — 17:00 local. Drafts replies for up to `limits.draftsPerSweep`
   threads; anything ambiguous (money, contracts, legal, first contact, long
   threads) is listed with the reason it was *not* drafted.
@@ -78,14 +78,14 @@ dashboard shell, where the token is entered) and `/api/health` are public.
 - **Dreaming** — 23:30 local. Reads the drafts the Owner edited, and stores the
   difference as a lesson in Memory.
 - **Follow-ups** — `schedule_followup` parks a tool call until an exact time, so
-  Muse can wake itself without a cron entry — [ADR-0007](./docs/adr/0007-one-continuous-conversation.md) explains why all of this shares one conversation.
+  Pisen can wake itself without a cron entry — [ADR-0007](./docs/adr/0007-one-continuous-conversation.md) explains why all of this shares one conversation.
 
 ## Memory
 
 Two scopes, one document:
 
 - **Owner memory** — this person's style, priorities, and who may be ignored.
-- **Muse memory** — how to do the work: which labels mean what, which requests
+- **Pisen memory** — how to do the work: which labels mean what, which requests
   never deserve a draft.
 
 `remember` writes, `read_memory` reads, and `update_memory` / `forget_memory`
@@ -106,7 +106,7 @@ counted deterministically from `gmail__search_threads` results
 `npm run eval` runs the small trajectory dataset in `src/evals/` against a real
 model and the fake Gmail/Calendar tools. It checks the tools called, drafts
 created, digest contents, and KPI. It needs `OPENAI_API_KEY` and a
-`mymuse.config.json` (the eval CLI calls OpenAI directly; the deployed Worker
+`pisen.config.json` (the eval CLI calls OpenAI directly; the deployed Worker
 uses Workers AI).
 
 ## Verification
@@ -135,19 +135,19 @@ Mint the refresh token once with `npm run google-auth` (see
 npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put GOOGLE_CLIENT_SECRET
 npx wrangler secret put GOOGLE_REFRESH_TOKEN
-npx wrangler secret put MYMUSE_TOKEN
-npx wrangler secret put MYMUSE_CALLBACK      # https://<your-worker-host>
-npx wrangler secret put MYMUSE_CONFIG        # JSON string; see mymuse.config.example.json
+npx wrangler secret put PISEN_TOKEN
+npx wrangler secret put PISEN_CALLBACK      # https://<your-worker-host>
+npx wrangler secret put PISEN_CONFIG        # JSON string; see pisen.config.example.json
 npx wrangler deploy
 ```
 
-`MYMUSE_CONFIG` (a JSON string) overrides the config. The Worker uses Workers AI
+`PISEN_CONFIG` (a JSON string) overrides the config. The Worker uses Workers AI
 through the `AI` binding and requires a Web-application OAuth client — see
 [`docs/google-oauth.md`](./docs/google-oauth.md).
 
 **Cron is a deploy-time setting on the Worker.** `wrangler.jsonc` declares three
 triggers, and `src/hosts/worker/index.ts` picks the Motion by comparing the
-scheduled wall-clock time with `MYMUSE_CONFIG.schedule`. If you change `schedule`
+scheduled wall-clock time with `PISEN_CONFIG.schedule`. If you change `schedule`
 in the config, change the triggers to match: the Worker cannot reschedule itself
 from a JSON file.
 

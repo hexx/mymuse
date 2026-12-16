@@ -8,7 +8,7 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Muse</title>
+<title>Pisen</title>
 <style>
   :root { color-scheme: dark; --bg:#111214; --panel:#191b1f; --line:#2a2d33; --ink:#e8e6e3; --dim:#8b8f98; --accent:#c9a227; --bad:#e2645a; }
   * { box-sizing: border-box; }
@@ -25,7 +25,7 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
   #feed { display:flex; flex-direction:column; gap:10px; max-height:62vh; overflow:auto; }
   .line { border-left:2px solid var(--line); padding-left:10px; }
   .line.owner { border-color:var(--accent); }
-  .line.muse { border-color:#5b8def; }
+  .line.pisen { border-color:#5b8def; }
   .line.tool { border-color:#3f7f5f; color:var(--dim); font-family:ui-monospace, monospace; font-size:12px; white-space:pre-wrap; }
   .line.system { border-color:#6b5b95; color:var(--dim); }
   .meta { color:var(--dim); font-size:11px; }
@@ -41,7 +41,7 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
 </head>
 <body>
 <header>
-  <h1>Muse</h1>
+  <h1>Pisen</h1>
   <span id="halted" class="pill">—</span>
   <span id="busy" class="pill">—</span>
   <span id="usage" class="pill">—</span>
@@ -54,7 +54,7 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
     <h2>会話</h2>
     <div id="feed"></div>
     <div class="row" style="margin-top:14px">
-      <textarea id="say" rows="2" placeholder="Muse への指示（例: この下書きを送って）"></textarea>
+      <textarea id="say" rows="2" placeholder="Pisen への指示（例: この下書きを送って）"></textarea>
     </div>
     <div class="row">
       <button data-motion="digest">ダイジェスト</button>
@@ -71,7 +71,7 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
     </section>
     <section style="margin-top:20px">
       <h2>トークン</h2>
-      <input id="token" placeholder="MYMUSE_TOKEN（任意）" />
+      <input id="token" placeholder="PISEN_TOKEN（任意）" />
       <div class="meta" style="margin-top:6px">設定した場合、全 API に Bearer で送られます。</div>
     </section>
   </aside>
@@ -79,14 +79,14 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
 <script>
 (function () {
   const tokenInput = document.getElementById("token");
-  tokenInput.value = localStorage.getItem("mymuse.token") || "";
+  tokenInput.value = localStorage.getItem("pisen.token") || "";
   tokenInput.addEventListener("change", function () {
-    localStorage.setItem("mymuse.token", tokenInput.value.trim());
+    localStorage.setItem("pisen.token", tokenInput.value.trim());
   });
 
   function headers(extra) {
     const h = Object.assign({}, extra || {});
-    const token = localStorage.getItem("mymuse.token");
+    const token = localStorage.getItem("pisen.token");
     if (token) h["authorization"] = "Bearer " + token;
     return h;
   }

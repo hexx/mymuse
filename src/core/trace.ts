@@ -8,7 +8,7 @@ import {
 	type HookApi,
 } from "@earendil-works/pi-durable";
 import type { Report } from "@earendil-works/pi-durable";
-import type { MuseConfig } from "./config.ts";
+import type { PisenConfig } from "./config.ts";
 import type { InputKind } from "./documents.ts";
 import { countUnansweredThreads, parseThreadsOutput } from "./kpi.ts";
 import type { Motion } from "./motions.ts";
@@ -135,9 +135,9 @@ function outputLength(output: unknown): number {
 }
 
 /** The hooks that turn a normal run, its tools, approvals, and KPI into TraceEvents. */
-export function traceExtension(config: MuseConfig, sink: TraceSink): Extension {
+export function traceExtension(config: PisenConfig, sink: TraceSink): Extension {
 	return defineExtension({
-		name: "muse.trace",
+		name: "pisen.trace",
 		hooks: [
 			hook(ToolTask, {
 				beforeTool: async (call, api: HookApi, context: Context) => {

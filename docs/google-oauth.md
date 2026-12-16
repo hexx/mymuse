@@ -1,6 +1,6 @@
-# Connecting Muse to Google
+# Connecting Pisen to Google
 
-Muse talks to Gmail and Calendar only through Google's own Workspace MCP
+Pisen talks to Gmail and Calendar only through Google's own Workspace MCP
 servers ([ADR-0003](./adr/0003-google-official-mcp-only.md)):
 
 - `https://gmailmcp.googleapis.com/mcp/v1`
@@ -10,7 +10,7 @@ They authenticate with OAuth 2.0 and require an OAuth client that Google
 classifies as an AI agent. There is no dynamic client registration, so this is a
 one-time manual setup.
 
-> **This step is the only one you cannot skip.** Everything else in Muse runs
+> **This step is the only one you cannot skip.** Everything else in Pisen runs
 > against a fake MCP server in tests; these credentials are what make it real.
 
 ---
@@ -59,12 +59,12 @@ lists all three.
 
 Console: **Google Auth Platform → Branding** (or **APIs & Services → OAuth consent screen**).
 
-- App name: `Muse`
+- App name: `Pisen`
 - User support email: your address
 - Audience: **External** (Internal is unavailable on personal accounts)
 - Contact email: your address
 
-Then **Audience → Test users → Add users**: add the Google account Muse will act for.
+Then **Audience → Test users → Add users**: add the Google account Pisen will act for.
 
 Then **Data Access → Add or Remove Scopes**, and paste this list under
 "Manually add scopes":
@@ -83,7 +83,7 @@ Checkpoint: all seven scopes appear in the Data Access table, and your address
 appears under Test users.
 
 > **Token lifetime trap.** While the publishing status is **Testing**, Google
-> expires refresh tokens after **7 days**. Muse will stop mid-week with an auth
+> expires refresh tokens after **7 days**. Pisen will stop mid-week with an auth
 > error. For personal use, switch **Publishing status** to **In production**
 > (Google shows an "unverified app" warning; you are the only user, so you can
 > click through it). Re-authorize afterwards.
@@ -98,7 +98,7 @@ so there is one client:
 **Google Auth Platform → Clients → Create client**
 
 - Application type: **Web application**
-- Name: `Muse Worker`
+- Name: `Pisen Worker`
 - Authorized redirect URIs:
   - `https://<your-worker-host>/oauth/callback`
   - `http://127.0.0.1:8765/callback` (used once, below, to mint the refresh token)
@@ -117,18 +117,18 @@ permission", no matter which scopes were granted.
 ```bash
 export GOOGLE_CLIENT_ID="....apps.googleusercontent.com"
 export GOOGLE_CLIENT_SECRET="..."
-npm run google-auth -- --out .mymuse/worker-tokens.json
+npm run google-auth -- --out .pisen/worker-tokens.json
 ```
 
-Muse prints a URL, waits on `127.0.0.1:8765`, and exchanges the code for a
-**refresh token**, written to `.mymuse/worker-tokens.json` with mode `0600`.
+Pisen prints a URL, waits on `127.0.0.1:8765`, and exchanges the code for a
+**refresh token**, written to `.pisen/worker-tokens.json` with mode `0600`.
 
-Checkpoint: the browser says "Muse の認可が完了しました", the command prints
-`refresh token を保存しました`, and `.mymuse/worker-tokens.json` contains a
+Checkpoint: the browser says "Pisen の認可が完了しました", the command prints
+`refresh token を保存しました`, and `.pisen/worker-tokens.json` contains a
 `refresh_token`.
 
 If Google shows `invalid_grant` later, the refresh token is gone (revoked, or the
-7-day Testing expiry). Remove Muse at <https://myaccount.google.com/permissions>
+7-day Testing expiry). Remove Pisen at <https://myaccount.google.com/permissions>
 and run `npm run google-auth` again.
 
 ---
@@ -138,10 +138,10 @@ and run `npm run google-auth` again.
 ```bash
 npx wrangler secret put GOOGLE_CLIENT_ID        # the Web client id
 npx wrangler secret put GOOGLE_CLIENT_SECRET    # the Web client secret
-npx wrangler secret put GOOGLE_REFRESH_TOKEN    # jq -r .refresh_token .mymuse/worker-tokens.json
-npx wrangler secret put MYMUSE_TOKEN            # protects the dashboard/API
-npx wrangler secret put MYMUSE_CALLBACK         # https://<your-worker-host>
-npx wrangler secret put MYMUSE_CONFIG           # JSON string; see mymuse.config.example.json
+npx wrangler secret put GOOGLE_REFRESH_TOKEN    # jq -r .refresh_token .pisen/worker-tokens.json
+npx wrangler secret put PISEN_TOKEN            # protects the dashboard/API
+npx wrangler secret put PISEN_CALLBACK         # https://<your-worker-host>
+npx wrangler secret put PISEN_CONFIG           # JSON string; see pisen.config.example.json
 npx wrangler deploy
 ```
 
@@ -159,17 +159,17 @@ storage.
 
 ```bash
 curl -s "https://<your-worker-host>/api/motion" -X POST \
-  -H "authorization: Bearer $MYMUSE_TOKEN" \
+  -H "authorization: Bearer $PISEN_TOKEN" \
   -H 'content-type: application/json' \
   -d '{"motion":"digest"}'
 sleep 5
 curl -s "https://<your-worker-host>/api/transcript" \
-  -H "authorization: Bearer $MYMUSE_TOKEN" | head -c 600
+  -H "authorization: Bearer $PISEN_TOKEN" | head -c 600
 ```
 
 Checkpoint: the transcript shows `gmail__search_threads`, a `send_digest` call,
 and — because the digest goes to your own address — exactly one message in your
-inbox titled `[Muse] 今日のダイジェスト`.
+inbox titled `[Pisen] 今日のダイジェスト`.
 
 If instead you see `403` / "caller does not have permission":
 
@@ -187,5 +187,5 @@ If instead you see `403` / "caller does not have permission":
 - [ ] Seven scopes added under Data Access
 - [ ] Publishing status is **In production** (otherwise refresh tokens last 7 days)
 - [ ] Web application client created with **Use this client for an AI-powered agent**
-- [ ] `npm run google-auth` completed, `.mymuse/worker-tokens.json` written
+- [ ] `npm run google-auth` completed, `.pisen/worker-tokens.json` written
 - [ ] Worker deployed and `POST /api/motion {"motion":"digest"}` produced one message in your inbox

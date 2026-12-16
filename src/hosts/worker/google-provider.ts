@@ -1,7 +1,7 @@
 /**
  * Google's Workspace MCP servers take a pre-registered OAuth client — no
  * dynamic client registration — so the built-in provider cannot be used. This
- * one presents the client Muse created in the Google Cloud console and mints
+ * one presents the client Pisen created in the Google Cloud console and mints
  * access tokens from a refresh token kept as a Worker secret, caching them in
  * the object's storage until they are close to expiry.
  */
@@ -34,7 +34,7 @@ export class GoogleOAuthProvider {
 
 	get clientMetadata() {
 		return {
-			client_name: "mymuse",
+			client_name: "pisen",
 			redirect_uris: [this.#deps.callbackUrl],
 			grant_types: ["authorization_code", "refresh_token"],
 			response_types: ["code"],
@@ -86,7 +86,7 @@ export class GoogleOAuthProvider {
 		);
 	}
 
-	/** Muse mints its own tokens, so the SDK never has any to save. */
+	/** Pisen mints its own tokens, so the SDK never has any to save. */
 	async saveTokens(): Promise<void> {}
 
 	async codeVerifier(): Promise<string> {
