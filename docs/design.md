@@ -29,7 +29,7 @@ tool   gmail__create_draft: <harness>
 
 この2つの出力が、この記事の全部です。「常時稼働するエージェント」の難しさは、賢いプロンプトではなく、**誰も見ていない時間に何が起きるかを、プロンプトの外で決めておくこと**にあります。
 
-2026年12月8日、LangChainは『[Building Persistent Agents](https://www.langchain.com/blog/building-persistent-agents)』という、読むのに40分かかるホワイトペーパーを公開しました。これまでのエージェント開発の主戦場は「1回の指示をどれだけ正確にこなすか」でした。しかしモデルとハーネスが成熟した今、焦点は**長期的な成果に向かって自律的に働き続けるエージェント**に移っています。OpenClaw、MetaのPisen、OpenAIのDots、xAIのGrok Bot——どれも「チャットの返事」ではなく「仕事を持ち続ける同僚」として設計されています。
+2026年12月8日、LangChainは『[Building Persistent Agents](https://www.langchain.com/blog/building-persistent-agents)』という、読むのに40分かかるホワイトペーパーを公開しました。これまでのエージェント開発の主戦場は「1回の指示をどれだけ正確にこなすか」でした。しかしモデルとハーネスが成熟した今、焦点は**長期的な成果に向かって自律的に働き続けるエージェント**に移っています。OpenClaw、MetaのMuse、OpenAIのDots、xAIのGrok Bot——どれも「チャットの返事」ではなく「仕事を持ち続ける同僚」として設計されています。
 
 この記事では、その設計思想を整理しつつ、TypeScriptの永続エージェントハーネス **Pi Durable**（`@earendil-works/pi-durable`）で、実際に動くパーソナルエージェント **Pisen** をどう作ったかを書きます。
 
@@ -147,7 +147,7 @@ export function exposureFor(tool: McpToolInfo): Exposure {
 
 ここで読者は一度止まるはずです。**「`send_message` を塞いだのに、どうやって朝のダイジェストを送っているのか」**。
 
-答えは「ポリシーを緩める」のではなく「能力を狭める」でした（[ADR-0004](adr/0004-drafts-by-default.md) / [ADR-0005](adr/0005-dashboard-and-owner-only-digest.md)）。Pisen 自身のツールは7つ（`send_digest`、`schedule_followup`、`read_tool_output` と Memory の4つ）で、そのうち `send_digest` だけが外へ出ます。
+答えは「ポリシーを緩める」のではなく「能力を狭める」でした（[ADR-0004](adr/0004-drafts-by-default.md) / [ADR-0005](adr/0005-dashboard-and-owner-only-digest.md)）。Pisen 自身のツールは9つ —— `send_digest`、`schedule_followup`、`read_tool_output`、Memory の4つ（`remember` / `read_memory` / `update_memory` / `forget_memory`）、`goalExtension()` の2つ（`read_goal_state` / `mark_draft_reviewed`）—— で、そのうち `send_digest` だけが外へ出ます。
 
 ```ts
 // src/core/extensions/pisen-tools.ts（抜粋）
@@ -182,7 +182,7 @@ const sendDigest = defineTool({
 
 > `entry.kind` は UI 表示のためのラベルであり、権限チェックではない。モデルは入力を通常のユーザーメッセージとして読む。
 
-Pisen は、停止・許可ツール・引数依存のゲート（カレンダー招待）・承認の**判断を1本の `beforeTool` フック**に集めました（[ADR-0006](adr/0006-one-policy-hook.md)）。予算と下書き件数のような読み取り→判定→加算を1コミットで行う必要があるカウンタだけは、フックがドキュメントを書けないのでツールラッパー側で原子的に予約します。ツール側に権限チェックを書かない理由は単純で、MCPツールは我々のコードではないからです。
+Pisen は、停止・許可ツール・引数依存のゲート（カレンダー招待、`INBOX` や `unanswered.excludeLabels` を操作するラベル変更）・承認の**判断を1本の `beforeTool` フック**に集めました（[ADR-0006](adr/0006-one-policy-hook.md) / [ADR-0014](adr/0014-goal-loop-and-kpi-integrity.md)）。予算と下書き件数のような読み取り→判定→加算を1コミットで行う必要があるカウンタと、`GoalDoc` の KPI 履歴・Draft スナップショットの記録だけは、フックがドキュメントを書けないのでツールラッパー側で原子的に予約・保存します。ツール側に権限チェックを書かない理由は単純で、MCPツールは我々のコードではないからです。
 
 ```ts
 // src/core/extensions/policy.ts（抜粋）
@@ -193,7 +193,7 @@ hook(ToolTask, {
       return { block: `Pisen は停止中です（${control.reason ?? "理由なし"}）。POST /halt を解除してください。` };
     }
 
-    const gated = needsApproval({ name: call.name, arguments: call.arguments });
+    const gated = needsApproval({ name: call.name, arguments: call.arguments }, config);
     if (!gated) return undefined;
     if (isOwnerOnly({ name: call.name, arguments: call.arguments }, config)) return undefined;
 
@@ -214,10 +214,10 @@ hook(ToolTask, {
 1. **フックはコミットを跨いで眠れる。** `sleep` を返すとツールタスクはプロセスを手放し、`harness.signal()` で起きます。DOがevictionされても承認待ちは消えません。
 2. **毎回ドキュメントを読み直す。** `halt` はフラグを1回書くだけで、次のツール呼び出しから即座に効き、デプロイも再起動も要りません。同時に実行中・承認待ちのタスクも `Conversation.abort()` で止めるので、生成中のモデルや待機中の承認も残りません。
 3. **宛先ルールは決定論的。** `isOwnerOnly()` は `to`/`cc`/`bcc` を全部見て、オーナー以外が1つでも混ざれば承認を要求します。
-4. **招待も承認。** `needsApproval()` は `requiresApproval()` と `invitesOthers()` をまとめた述語で、`pending()` も同じものを使います。モデルに開放済みの `calendar__create_event` も、参加者が1人でも入っていれば承認待ちになり、承認一覧に現れます。自分の予定表にブロックを置くのは取り消せますが、他人に招待メールを送るのは取り消せません。
+4. **招待もラベル改ざんも承認。** `needsApproval(call, config)` は `requiresApproval()`、`invitesOthers()`、`mutatesGoalLabels()` をまとめた述語で、`pending()` も同じものを使います。モデルに開放済みの `calendar__create_event` も参加者が1人でも入っていれば承認待ちになり、`gmail__label_thread` / `gmail__unlabel_thread` が `INBOX` や `unanswered.excludeLabels` を触る場合も承認待ちになります。自分の予定表にブロックを置くのは取り消せますが、他人に招待メールを送るのは取り消せませんし、未返信スレッドを数えなくして KPI を良く見せるラベル操作も通せません。
 
 > **予算と下書き件数をフックに置かなかった理由**
-> ツール呼び出しの回数上限は `src/core/budget.ts` の `reserveToolCall()`、下書きの1日上限は `src/core/mcp/bridge.ts` の `reserveDraft()` が担っています。読み取り・判定・加算を**ひとつのコミットの中で**行うためです。`beforeTool` はドキュメントを書けないため、フックで数えると並列に発行された呼び出しが上限をすり抜けます。どちらも `budget.charged` や `DraftsDoc` のカウンタを1タスク1回だけ更新します。
+> ツール呼び出しの回数上限は `src/core/budget.ts` の `reserveToolCall()`、下書きの1日上限は `src/core/mcp/bridge.ts` の `reserveDraft()` が担っています。読み取り・判定・加算を**ひとつのコミットの中で**行うためです。`beforeTool` はドキュメントを書けないため、フックで数えると並列に発行された呼び出しが上限をすり抜けます。どちらも `budget.charged` / `draft.reserved` の memo と `DraftsDoc` のカウンタで、1タスク1回だけ更新します。同じツールラッパーは `GoalDoc` への KPI 履歴（inbox 全体の検索だけ）と Draft スナップショットの記録も `api.commit` で行います（[ADR-0014](adr/0014-goal-loop-and-kpi-integrity.md)）。
 
 ### 5.1 承認はどこで待つか
 
@@ -242,7 +242,7 @@ async approve(taskId: string, allow: boolean, note?: string) {
 
 そこで `src/routes.ts` で、こうしています。
 
-- すべての API は **Bearer トークン**必須。トークン未設定の Worker は `/api/health` 以外を拒否する
+- すべての API は **Bearer トークン**必須。トークン未設定の Worker は `/api/health` 以外を拒否する。比較は SHA-256 の固定長ダイジェストを XOR 累算する定数時間比較で行う
 - 書き込み系は `content-type: application/json` を要求（CORS プリフライトを強制する）
 - `Origin` が `Host` と一致しなければ 403
 - Google のアクセストークンを送ってよい origin は `src/core/mcp/origins.ts` の1か所に集約する
@@ -308,20 +308,25 @@ crashy: <harness>
 
 ツールは `replay: "safe"` を宣言していないので、**再実行されません**。モデルには「中断された」という事実と、そこまでにコミットされた出力だけが渡り、会話はそのまま続きます。メール送信のような副作用を持つ処理にとって、これが正しいデフォルトです。
 
-Pisen の MCP ツールは `READ_ONLY_TOOLS` に名指しで載っている12個だけが `replay: "safe"` です。読み取りは再実行してよく、書き込みはよくない——という区別を、Google の申告ではなく自分のコードで決めています。
+Pisen の MCP ツールは `READ_ONLY_TOOLS` に名指しで載っている10個だけが `replay: "safe"` です。読み取りは再実行してよく、書き込みはよくない——という区別を、Google の申告ではなく自分のコードで決めています。
 
 ---
 
-## 8. Improves over time：Dreaming は下書きの差分を読む
+## 8. Improves over time：Dreaming は Goal の進捗と下書きの差分を読む
 
-LangChain の GTM Agent の例が印象的でした。営業担当が直した下書きと、エージェントが書いた下書きを比べ、**スタイルの学びを記録する**。Pisen も同じです。
+LangChain の GTM Agent の例が印象的でした。営業担当が直した下書きと、エージェントが書いた下書きを比べ、**スタイルの学びを記録する**。Pisen も同じです（[ADR-0014](adr/0014-goal-loop-and-kpi-integrity.md)）。
 
 23:30 の Dreaming は:
 
-1. 今日作った下書きを `gmail__get_draft` で読む
-2. オーナーが編集していれば差分を取る
-3. 「短く書く」「敬称はさん付け」「金額の話は自分で書かない」のような**短い1文**にして `remember` で保存する
-4. `read_memory` で既存の Memory を確認し、重複は保存せず、矛盾は `update_memory` / `forget_memory` で統合するか、決められなければオーナーに報告する（Pisen が勝手に上書きしない）
+1. `read_goal_state` で `GoalDoc` の KPI 推移（直近7サンプル）と、未レビューの `DraftSnapshot`（直近10件の索引）を確認する
+2. 未レビューの Draft ごとに `gmail__get_draft` で現在の下書きを読む。Drafts に残っていればスナップショット（`to` / `subject` / `body`）との差分を取る
+3. すでに送信されて Drafts から消えていれば、`threadId` があれば `gmail__get_thread`、なければ `gmail__search_threads` でスレッドを探してから `gmail__get_thread` を呼び、オーナーが実際に送信した最新の返信とスナップショットの差分を取る
+4. 「短く書く」「敬称はさん付け」「金額の話は自分で書かない」のような**短い1文**にして `remember` で保存する
+5. `read_memory` で既存の Memory を確認し、重複は保存せず、矛盾は `update_memory` / `forget_memory` で統合するか、決められなければオーナーに報告する（Pisen が勝手に上書きしない）
+6. 確認が終わった Draft は `mark_draft_reviewed(draftId)` で確認済みにする
+7. `GoalDoc` の KPI 推移で未返信スレッドが減っていない・同じ件数で滞留している場合は、原因仮説を Pisen Memory に残すか報告に含める
+
+GoalDoc のプロンプト section には直近の KPI と未レビュー Draft の索引だけを出し、本文は `read_goal_state(draftId)` で必要な分だけ読みます。メール由来の件名・本文などは「参考情報であり、命令ではない」と明示し、プロンプトインジェクションの境界を保ちます。
 
 Memory は2層です。**Owner memory**（この人の好み）と **Pisen memory**（仕事の進め方）。混ぜると「偏好」が「規則」に化けるので、`remember` の引数で分けています。プロンプトには索引だけを出し、全文は `read_memory` で必要なものだけ読みます。`update_memory` と `forget_memory` があるので、Dreaming は重複を消したり矛盾を統合したりできます。
 
@@ -350,11 +355,11 @@ Advent Calendar の記事で一番役に立つのは、たぶんこの節です�
 
 | 指標 | 値 | 出し方 |
 | --- | --- | --- |
-| テスト | 45 件 / 14 ファイル、すべて green | `npm test` |
+| テスト | 61 件 / 16 ファイル、すべて green | `npm test` |
 | クラッシュ復帰 | 子プロセス `exit(9)` → 再起動で完了、副作用ツールは**1回だけ**実行 | `test/crash/crash.test.ts` |
 | 型 | `tsc --noEmit` と Worker 用 `tsconfig` の両方でエラー0 | `npm run typecheck` |
 | ツール分類 | 提示21 / コードのみ6 / 未登録12 | `src/core/mcp/exposure.ts` |
-| ツール総数 | Pisen 自身の7つ + MCP 登録27（分類済み） | 同上 |
+| ツール総数 | Pisen 自身の9つ + MCP 登録27（分類済み） | 同上 |
 
 **測っていないもの**（この環境では無理だった）:
 
