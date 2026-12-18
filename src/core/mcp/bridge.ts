@@ -9,6 +9,8 @@ import {
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { todayIn, type PisenConfig } from "../config.ts";
 import { DraftsDoc, ToolOutputDoc } from "../documents.ts";
+import { recordGoalDraft, recordGoalKpi } from "../extensions/goal.ts";
+import { countUnansweredThreads, isGoalKpiQuery, parseThreadsOutput } from "../kpi.ts";
 import type { McpContent, McpToolInfo, ToolSource } from "./contract.ts";
 import { exposureFor, isRegistrableTool } from "./exposure.ts";
 
@@ -144,6 +146,95 @@ async function offloadIfLarge(
 	};
 }
 
+type UnknownRecord = Record<string, unknown>;
+
+function isRecord(value: unknown): value is UnknownRecord {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function textOfContent(content: readonly unknown[]): string[] {
+	const texts: string[] = [];
+	for (const block of content) {
+		if (isRecord(block) && block.type === "text" && typeof block.text === "string") {
+			texts.push(block.text);
+		}
+	}
+	return texts;
+}
+
+function parseJsonContent(content: readonly unknown[]): unknown {
+	const texts = textOfContent(content);
+	if (texts.length === 0) return undefined;
+	for (const candidate of [texts.join("\n"), texts.join("")]) {
+		try {
+			return JSON.parse(candidate) as unknown;
+		} catch {
+			// Try the other join; a non-JSON result is not an error for tracking.
+		}
+	}
+	return undefined;
+}
+
+function findString(value: unknown, keys: readonly string[], depth = 0): string | undefined {
+	if (depth > 4) return undefined;
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			const found = findString(item, keys, depth + 1);
+			if (found) return found;
+		}
+		return undefined;
+	}
+	if (!isRecord(value)) return undefined;
+	for (const key of keys) {
+		const field = value[key];
+		if (typeof field === "string" && field.trim()) return field.trim();
+	}
+	for (const nested of Object.values(value)) {
+		if (isRecord(nested) || Array.isArray(nested)) {
+			const found = findString(nested, keys, depth + 1);
+			if (found) return found;
+		}
+	}
+	return undefined;
+}
+
+function argumentString(args: JsonObject, keys: readonly string[]): string | undefined {
+	for (const key of keys) {
+		const value = args[key];
+		if (typeof value === "string" && value.trim()) return value.trim();
+		if (Array.isArray(value)) {
+			const joined = value.filter((item): item is string => typeof item === "string").join(", ");
+			if (joined.trim()) return joined.trim();
+		}
+	}
+	return undefined;
+}
+
+function draftSnapshotFrom(
+	args: JsonObject,
+	resultContent: McpContent[],
+	now: number,
+): { draftId: string; threadId?: string; to: string; subject: string; body: string; createdAt: number } | undefined {
+	const parsed = parseJsonContent(resultContent);
+	let draftId = findString(parsed, ["draftId", "draft_id"]);
+	if (!draftId && isRecord(parsed) && isRecord(parsed.draft) && typeof parsed.draft.id === "string") {
+		draftId = parsed.draft.id;
+	}
+	if (!draftId && isRecord(parsed) && typeof parsed.id === "string") draftId = parsed.id;
+	if (!draftId) return undefined;
+	const threadId =
+		argumentString(args, ["threadId", "thread_id", "replyToThreadId"]) ??
+		findString(parsed, ["threadId", "thread_id"]);
+	return {
+		draftId,
+		...(threadId ? { threadId } : {}),
+		to: argumentString(args, ["to"]) ?? "",
+		subject: argumentString(args, ["subject"]) ?? "",
+		body: argumentString(args, ["body"]) ?? "",
+		createdAt: now,
+	};
+}
+
 function toRegistration(tool: McpToolInfo, source: ToolSource, config: PisenConfig): ToolRegistration | undefined {
 	const exposure = exposureFor(tool);
 	if (!isRegistrableTool(tool, exposure)) return undefined;
@@ -161,6 +252,30 @@ function toRegistration(tool: McpToolInfo, source: ToolSource, config: PisenConf
 			}
 			const result = await source.call(tool.name, args, context);
 			const output = toOutput(result.content);
+			// Hooks cannot write documents (ADR-0006): persist Goal evidence here,
+			// inside the same tool wrapper that has a commit-capable API.
+			if (!result.isError) {
+				try {
+					if (exposure.qualifiedName === "gmail__search_threads") {
+						const threads = isGoalKpiQuery(args.query) ? parseThreadsOutput(output) : undefined;
+						if (threads !== undefined) {
+							const value = countUnansweredThreads(threads, config, api.now());
+							if (value !== undefined) {
+								await recordGoalKpi(api, config, value, context);
+							}
+						}
+					} else if (exposure.qualifiedName === "gmail__create_draft") {
+						const snapshot = draftSnapshotFrom(args, result.content, api.now());
+						if (snapshot) await recordGoalDraft(api, snapshot, context);
+					}
+				} catch (error) {
+					api.diagnostic({
+						severity: "warn",
+						code: "goal_state_not_recorded",
+						message: `Goal の状態を記録できませんでした: ${error instanceof Error ? error.message : String(error)}`,
+					});
+				}
+			}
 			const offloaded = await offloadIfLarge(tool.name, output, api, context);
 			return {
 				output: offloaded.output,

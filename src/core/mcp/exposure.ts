@@ -1,4 +1,4 @@
-import type { PisenConfig } from "../config.ts";
+import { DEFAULT_CONFIG, type PisenConfig } from "../config.ts";
 import type { McpToolInfo } from "./contract.ts";
 
 /**
@@ -92,6 +92,50 @@ export function invitesOthers(call: {
 	return false;
 }
 
+const GOAL_LABEL_TOOLS = new Set(["gmail__label_thread", "gmail__unlabel_thread"]);
+
+function argumentStrings(value: unknown, out: string[], depth = 0): void {
+	if (depth > 4) return;
+	if (typeof value === "string") {
+		out.push(value);
+		return;
+	}
+	if (Array.isArray(value)) {
+		for (const item of value) argumentStrings(item, out, depth + 1);
+		return;
+	}
+	if (value !== null && typeof value === "object") {
+		for (const nested of Object.values(value as Record<string, unknown>)) {
+			argumentStrings(nested, out, depth + 1);
+		}
+	}
+}
+
+/**
+ * Whether a label change could game the Goal's KPI by making Unanswered
+ * threads disappear from the count. Touching INBOX or a configured excluded
+ * label is an Approval, since the number measures evidence, not labels.
+ */
+export function mutatesGoalLabels(
+	call: { name: string; arguments: Record<string, unknown> },
+	config: PisenConfig = DEFAULT_CONFIG,
+): boolean {
+	if (!GOAL_LABEL_TOOLS.has(call.name)) return false;
+	const protectedLabels = new Set(
+		["inbox", ...config.unanswered.excludeLabels].map((label) => label.trim().toLowerCase()),
+	);
+	const values: string[] = [];
+	argumentStrings(call.arguments, values);
+	return values.some((value) => {
+		const normalized = value.trim().toLowerCase();
+		if (protectedLabels.has(normalized)) return true;
+		return normalized
+			.split(/[,;]+/)
+			.map((part) => part.trim())
+			.some((part) => protectedLabels.has(part));
+	});
+}
+
 /**
  * Whether a tool call must pass an Approval. Fail closed for MCP tools: only a
  * name we explicitly classified as safe-for-model is exempt, so an unclassified
@@ -104,11 +148,14 @@ export function requiresApproval(qualifiedName: string): boolean {
 }
 
 /** The full gate decision for a concrete call: static classification plus arguments. */
-export function needsApproval(call: {
-	name: string;
-	arguments: Record<string, unknown>;
-}): boolean {
-	return requiresApproval(call.name) || invitesOthers(call);
+export function needsApproval(
+	call: {
+		name: string;
+		arguments: Record<string, unknown>;
+	},
+	config: PisenConfig = DEFAULT_CONFIG,
+): boolean {
+	return requiresApproval(call.name) || invitesOthers(call) || mutatesGoalLabels(call, config);
 }
 
 export type Exposure = {

@@ -37,7 +37,7 @@ export function policyExtension(config: PisenConfig, onTrace?: TraceSink): Exten
 						return { block: `Pisen は停止中です（${control.reason ?? "理由なし"}）。POST /halt を解除してください。` };
 					}
 
-					const gated = needsApproval({ name: call.name, arguments: call.arguments });
+					const gated = needsApproval({ name: call.name, arguments: call.arguments }, config);
 					if (!gated) return undefined;
 					if (isOwnerOnly({ name: call.name, arguments: call.arguments }, config)) return undefined;
 

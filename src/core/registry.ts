@@ -5,6 +5,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { budgeted } from "./budget.ts";
 import type { PisenConfig } from "./config.ts";
+import { goalExtension } from "./extensions/goal.ts";
 import { memoryExtension } from "./extensions/memory.ts";
 import { pisenToolsExtension } from "./extensions/pisen-tools.ts";
 import { personaExtension } from "./extensions/persona.ts";
@@ -38,6 +39,7 @@ export async function createPisenRegistry(
 	const extensions = [
 		personaExtension(config),
 		memoryExtension(),
+		goalExtension(),
 		policyExtension(config, options.onTrace),
 		...(options.onTrace ? [traceExtension(config, options.onTrace)] : []),
 		pisenToolsExtension(config),

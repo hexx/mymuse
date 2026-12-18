@@ -93,6 +93,41 @@ export const ToolOutputDoc = defineDoc<ToolOutputState>({
 	checkpointWhen: () => false,
 });
 
+
+/** One observed sample of the Goal's KPI: Unanswered threads for a local date. */
+export type GoalKpiSample = {
+	date: string;
+	at: number;
+	unansweredThreads: number;
+};
+
+/** One Draft Pisen created, tracked so Dreaming can compare it with what the Owner sent. */
+export type DraftSnapshot = {
+	draftId: string;
+	threadId?: string;
+	to: string;
+	subject: string;
+	body: string;
+	createdAt: number;
+	status: "drafted" | "reviewed";
+};
+
+/** Observed progress toward the Goal and the Drafts waiting for Dreaming to review. */
+export type GoalState = {
+	kpiHistory: GoalKpiSample[];
+	drafts: DraftSnapshot[];
+};
+
+export const GoalDoc = defineDoc<GoalState>({
+	kind: "app.goal",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "initial",
+	initial: () => ({ kpiHistory: [], drafts: [] }),
+	checkpointWhen: () => false,
+});
+
 /** The Owner's answer to a parked tool call. */
 export const ApprovalDecision = defineSignal({
 	name: "app.approval",

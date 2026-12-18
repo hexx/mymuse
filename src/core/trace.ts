@@ -10,7 +10,7 @@ import {
 import type { Report } from "@earendil-works/pi-durable";
 import type { PisenConfig } from "./config.ts";
 import type { InputKind } from "./documents.ts";
-import { countUnansweredThreads, parseThreadsOutput } from "./kpi.ts";
+import { countUnansweredThreads, isGoalKpiQuery, parseThreadsOutput } from "./kpi.ts";
 import type { Motion } from "./motions.ts";
 
 export type TraceEvent =
@@ -168,16 +168,23 @@ export function traceExtension(config: PisenConfig, sink: TraceSink): Extension 
 						),
 						outputChars: outputLength(result.output),
 					});
-					if (call.name === "gmail__search_threads" && result.isError !== true) {
+					if (
+						call.name === "gmail__search_threads" &&
+						result.isError !== true &&
+						isGoalKpiQuery(call.arguments.query)
+					) {
 						const threads = parseThreadsOutput(result.output);
 						if (threads !== undefined) {
-							await emitTrace(sink, {
-								at: api.now(),
-								kind: "kpi",
-								metric: "unanswered_threads",
-								value: countUnansweredThreads(threads, config, api.now()),
-								tool: call.name,
-							});
+							const value = countUnansweredThreads(threads, config, api.now());
+							if (value !== undefined) {
+								await emitTrace(sink, {
+									at: api.now(),
+									kind: "kpi",
+									metric: "unanswered_threads",
+									value,
+									tool: call.name,
+								});
+							}
 						}
 					}
 					return undefined;
