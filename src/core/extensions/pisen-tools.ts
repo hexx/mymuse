@@ -14,11 +14,6 @@ const SendDigestParams = obj({
 	body: str(),
 });
 
-const ScheduleFollowUpParams = obj({
-	at: str(),
-	note: str(),
-});
-
 const ReadToolOutputParams = obj({
 	id: str(),
 	offset: opt(num()),
@@ -56,36 +51,6 @@ export function pisenToolsExtension(config: PisenConfig): Extension {
 		},
 	});
 
-	const scheduleFollowUp = defineTool({
-		name: "schedule_followup",
-		description:
-			"自分自身を未来に呼び戻す。`at` は ISO 8601。予定の直前や、返信が来るはずの時刻に使う。呼び出しはその時刻まで眠り、起きたら note が届く。",
-		parameters: ScheduleFollowUpParams,
-		replay: "safe",
-		execute: async (
-			{ at, note },
-			api: ToolExecutionApi,
-		) => {
-			if (api.wake) {
-				return { output: [{ type: "text", text: `予約時刻になりました: ${note}` }] };
-			}
-			const until = Date.parse(at);
-			if (!Number.isFinite(until)) {
-				return {
-					output: [{ type: "text", text: `時刻を解釈できませんでした: ${at}` }],
-					isError: true,
-				};
-			}
-			if (until <= api.now()) {
-				return {
-					output: [{ type: "text", text: `その時刻はもう過ぎています: ${at}` }],
-					isError: true,
-				};
-			}
-			return { kind: "sleep" as const, until, checkpoint: { note } };
-		},
-	});
-
 	const readToolOutput = defineTool({
 		name: "read_tool_output",
 		description:
@@ -118,6 +83,6 @@ export function pisenToolsExtension(config: PisenConfig): Extension {
 
 	return defineExtension({
 		name: "pisen.tools",
-		tools: [sendDigest, scheduleFollowUp, readToolOutput],
+		tools: [sendDigest, readToolOutput],
 	});
 }

@@ -5,6 +5,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { budgeted } from "./budget.ts";
 import type { PisenConfig } from "./config.ts";
+import { followupsExtension } from "./extensions/followups.ts";
 import { goalExtension } from "./extensions/goal.ts";
 import { memoryExtension } from "./extensions/memory.ts";
 import { pisenToolsExtension } from "./extensions/pisen-tools.ts";
@@ -22,6 +23,8 @@ function chargeTools(extension: Extension, config: PisenConfig): Extension {
 
 export type RegistryOptions = {
 	readonly onTrace?: TraceSink;
+	/** Called after a follow-up reservation changes, with the earliest remaining time. */
+	readonly onFollowupsChanged?: (nextAt: number | undefined) => void | Promise<void>;
 };
 
 /**
@@ -40,6 +43,7 @@ export async function createPisenRegistry(
 		personaExtension(config),
 		memoryExtension(),
 		goalExtension(),
+		followupsExtension(config, { ...(options.onFollowupsChanged ? { onFollowupsChanged: options.onFollowupsChanged } : {}) }),
 		policyExtension(config, options.onTrace),
 		...(options.onTrace ? [traceExtension(config, options.onTrace)] : []),
 		pisenToolsExtension(config),
