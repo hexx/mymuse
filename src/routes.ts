@@ -17,9 +17,27 @@ function json(value: unknown, status = 200): Response {
 	});
 }
 
+const encoder = new TextEncoder();
+
+async function sha256(value: string): Promise<Uint8Array> {
+	const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
+	return new Uint8Array(digest);
+}
+
+function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
+	let diff = a.length ^ b.length;
+	const length = Math.max(a.length, b.length);
+	for (let index = 0; index < length; index += 1) {
+		diff |= (a[index] ?? 0) ^ (b[index] ?? 0);
+	}
+	return diff === 0;
+}
+
 /** Whether one request may use the API. Exported so a host can check before reading a body. */
-export function authorized(header: string | undefined, options: RouteOptions): boolean {
-	return header === `Bearer ${options.token}`;
+export async function authorized(header: string | undefined, options: RouteOptions): Promise<boolean> {
+	const presented = await sha256(header ?? "");
+	const expected = await sha256(`Bearer ${options.token}`);
+	return constantTimeEqual(presented, expected);
 }
 
 async function readJson(request: Request): Promise<{ ok: true; body: unknown } | { ok: false }> {
@@ -74,7 +92,7 @@ export async function handleRequest(
 		}
 	}
 
-	if (!authorized(request.headers.get("authorization") ?? undefined, options)) {
+	if (!(await authorized(request.headers.get("authorization") ?? undefined, options))) {
 		return json({ error: "unauthorized" }, 401);
 	}
 

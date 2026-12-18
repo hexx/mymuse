@@ -108,13 +108,16 @@ counted deterministically from `gmail__search_threads` results
 `npm run eval` runs the small trajectory dataset in `src/evals/` against a real
 model and the fake Gmail/Calendar tools. It checks the tools called, drafts
 created, digest contents, and KPI. It needs `OPENAI_API_KEY` and a
-`pisen.config.json` (the eval CLI calls OpenAI directly; the deployed Worker
-uses Workers AI).
+`pisen.config.json` whose `model.id` is an **OpenAI** model id (for example
+`gpt-5.4-mini`): the eval CLI calls OpenAI directly. The deployed Worker uses
+Workers AI through the `AI` binding instead (ADR-0012), so its
+`PISEN_CONFIG.model.id` must be a **Workers AI** model id (for example `@cf/...`
+or an AI Gateway catalog id), not the OpenAI id from `pisen.config.json`.
 
 ## Verification
 
 ```bash
-npm test          # 45 tests, including a real process crash
+npm test          # 61 tests, including a real process crash
 npm run typecheck
 npm run worker:check   # wrangler deploy --dry-run
 ```
@@ -144,8 +147,10 @@ npx wrangler deploy
 ```
 
 `PISEN_CONFIG` (a JSON string) overrides the config. The Worker uses Workers AI
-through the `AI` binding and requires a Web-application OAuth client — see
-[`docs/google-oauth.md`](./docs/google-oauth.md).
+through the `AI` binding, so `PISEN_CONFIG.model.id` must be a Workers AI model
+id (for example `@cf/...` or an AI Gateway catalog id), not the OpenAI model id
+used in local `pisen.config.json` for `npm run eval`. The Worker also requires a
+Web-application OAuth client — see [`docs/google-oauth.md`](./docs/google-oauth.md).
 
 **Cron is a deploy-time setting on the Worker.** `wrangler.jsonc` declares three
 triggers, and `src/hosts/worker/index.ts` picks the Motion by comparing the
@@ -159,4 +164,4 @@ from a JSON file.
   three lenses, and what building this actually required.
 - [`GLOSSARY.md`](./GLOSSARY.md) — the words this project uses, and the ones it
   refuses to use.
-- [`docs/adr/`](./docs/adr) — twelve decisions worth not re-litigating.
+- [`docs/adr/`](./docs/adr) — fourteen decisions worth not re-litigating.

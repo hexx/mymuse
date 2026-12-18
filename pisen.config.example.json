@@ -1,4 +1,5 @@
 {
+  "$comment": "PISEN_CONFIG is for the deployed Worker: replace model.id with a Workers AI model id (for example @cf/...). The gpt-5.4-mini below is an OpenAI model id for local `npm run eval` via pisen.config.json.",
   "owner": {
     "name": "あなたの名前",
     "email": "you@example.com"

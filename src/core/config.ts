@@ -6,7 +6,13 @@ export type PisenConfig = {
 	owner: { name: string; email: string };
 	timezone: string;
 	model: {
-		/** A Workers AI model id. The host binds the provider. */
+		/**
+		 * Model id. The deployed Worker reads `PISEN_CONFIG` and uses Workers AI
+		 * through the `AI` binding, so this must be a Workers AI model id (for
+		 * example `@cf/...` or an AI Gateway catalog id). The local Eval CLI
+		 * (`npm run eval`) reads `pisen.config.json` and calls OpenAI directly
+		 * (ADR-0012), so there this is an OpenAI model id.
+		 */
 		id: string;
 		thinkingLevel: ThinkingLevel;
 	};
@@ -18,9 +24,15 @@ export type PisenConfig = {
 	unanswered: { ageHours: number; excludeLabels: string[]; ignoreSenders: string[] };
 };
 
+/**
+ * Defaults shared by tests and the local Eval CLI. `gpt-5.4-mini` is an OpenAI
+ * model id for `npm run eval`; the deployed Worker must override `model.id` in
+ * `PISEN_CONFIG` with a Workers AI model id (for example `@cf/...`).
+ */
 export const DEFAULT_CONFIG: PisenConfig = {
 	owner: { name: "Owner", email: "owner@example.com" },
 	timezone: "Asia/Tokyo",
+	// OpenAI id for local Evals; Worker deployment needs a Workers AI id.
 	model: { id: "gpt-5.4-mini", thinkingLevel: "low" },
 	mcp: {
 		gmail: "https://gmailmcp.googleapis.com/mcp/v1",

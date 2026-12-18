@@ -141,9 +141,15 @@ npx wrangler secret put GOOGLE_CLIENT_SECRET    # the Web client secret
 npx wrangler secret put GOOGLE_REFRESH_TOKEN    # jq -r .refresh_token .pisen/worker-tokens.json
 npx wrangler secret put PISEN_TOKEN            # protects the dashboard/API
 npx wrangler secret put PISEN_CALLBACK         # https://<your-worker-host>
-npx wrangler secret put PISEN_CONFIG           # JSON string; see pisen.config.example.json
+npx wrangler secret put PISEN_CONFIG           # JSON string; model.id must be a Workers AI id (e.g. @cf/...)
 npx wrangler deploy
 ```
+
+`PISEN_CONFIG` configures the deployed Worker, which uses Workers AI through the
+`AI` binding. Set `model.id` to a Workers AI model id (for example `@cf/...` or
+an AI Gateway catalog id). The example's `gpt-5.4-mini` is an OpenAI model id
+for the local `npm run eval` CLI, which reads `pisen.config.json` and calls
+OpenAI directly (ADR-0012); do not copy that id into `PISEN_CONFIG` unchanged.
 
 A Worker cannot show a browser, so it cannot re-consent on its own: if the
 refresh token is revoked, repeat `npm run google-auth` and the

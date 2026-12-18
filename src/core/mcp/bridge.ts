@@ -66,6 +66,10 @@ function headByBytes(text: string, maxBytes: number): string {
  * increment is the hard cap when two draft calls arrive together.
  */
 async function reserveDraft(config: PisenConfig, api: ToolExecutionApi, context: Context): Promise<void> {
+	// A task that executes or wakes again must not consume a second slot for
+	// the same Draft. Same idempotency pattern as budget.charged.
+	const reserved = await api.memo<boolean>("draft.reserved", context);
+	if (reserved) return;
 	await api.commit(async (tx) => {
 		const drafts = await tx.doc(DraftsDoc, api.conversationId);
 		const day = todayIn(config.timezone, api.now());
@@ -80,6 +84,7 @@ async function reserveDraft(config: PisenConfig, api: ToolExecutionApi, context:
 		}
 		drafts.count += 1;
 	}, context);
+	await api.memo("draft.reserved", true, context);
 }
 
 async function offloadIfLarge(

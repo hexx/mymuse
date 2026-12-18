@@ -3,7 +3,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
 import { PisenRuntime } from "../src/core/runtime.ts";
-import { handleRequest } from "../src/routes.ts";
+import { authorized, handleRequest } from "../src/routes.ts";
 import { scriptedModel, type ScriptedTurn } from "../src/testing/scripted-model.ts";
 import { defaultFixtures, FakeGoogle } from "../src/testing/fake-google.ts";
 
@@ -140,3 +140,21 @@ async function waitForLines(runtime: PisenRuntime, timeoutMs = 4000): Promise<Li
 		await new Promise((resolve) => setTimeout(resolve, 25));
 	}
 }
+
+describe("constant-time bearer token checks", () => {
+	const options = { token: TOKEN };
+
+	it("accepts the exact bearer token", async () => {
+		expect(await authorized(`Bearer ${TOKEN}`, options)).toBe(true);
+	});
+
+	it("rejects a token with a different length", async () => {
+		expect(await authorized("Bearer s3cre", options)).toBe(false);
+		expect(await authorized(`Bearer ${TOKEN}extra`, options)).toBe(false);
+		expect(await authorized(undefined, options)).toBe(false);
+	});
+
+	it("rejects a token that differs by one character", async () => {
+		expect(await authorized("Bearer s3creT", options)).toBe(false);
+	});
+});
