@@ -28,7 +28,7 @@ export class FakeGoogle implements ToolSource {
 	readonly calls: FakeCall[] = [];
 	threads: FakeThread[] = [];
 	events: FakeEvent[] = [];
-	drafts = new Map<string, { to: string; subject: string; body: string }>();
+	drafts = new Map<string, { to: string; subject: string; body: string; threadId?: string }>();
 	sent: Array<{ to: string; subject: string; body?: string; draftId?: string }> = [];
 
 	constructor(fixtures: { threads?: FakeThread[]; events?: FakeEvent[] } = {}) {
@@ -52,12 +52,33 @@ export class FakeGoogle implements ToolSource {
 				properties: { draftId: { type: "string" } },
 				required: ["draftId"],
 			}),
+			tool("gmail", "label_thread", false, {
+				type: "object",
+				properties: {
+					threadId: { type: "string" },
+					labelIds: { type: "array", items: { type: "string" } },
+					labels: { type: "array", items: { type: "string" } },
+					label: { type: "string" },
+				},
+				required: ["threadId"],
+			}),
+			tool("gmail", "unlabel_thread", false, {
+				type: "object",
+				properties: {
+					threadId: { type: "string" },
+					labelIds: { type: "array", items: { type: "string" } },
+					labels: { type: "array", items: { type: "string" } },
+					label: { type: "string" },
+				},
+				required: ["threadId"],
+			}),
 			tool("gmail", "create_draft", false, {
 				type: "object",
 				properties: {
 					to: { type: "string" },
 					subject: { type: "string" },
 					body: { type: "string" },
+					threadId: { type: "string" },
 					replyToMessageId: { type: "string" },
 				},
 			}),
@@ -117,12 +138,38 @@ export class FakeGoogle implements ToolSource {
 				return text({ draft: this.drafts.get(String(args.draftId)) ?? null });
 			case "create_draft": {
 				const draftId = `draft-${this.drafts.size + 1}`;
+				const threadId = typeof args.threadId === "string" ? args.threadId : undefined;
 				this.drafts.set(draftId, {
 					to: String(args.to ?? ""),
 					subject: String(args.subject ?? ""),
 					body: String(args.body ?? ""),
+					...(threadId ? { threadId } : {}),
 				});
-				return text({ draftId });
+				return text({ draftId, ...(threadId ? { threadId } : {}) });
+			}
+			case "label_thread":
+			case "unlabel_thread": {
+				const thread = this.threads.find((item) => item.id === args.threadId);
+				let labels: string[] = [];
+				if (Array.isArray(args.labelIds)) {
+					labels = args.labelIds.filter((label): label is string => typeof label === "string");
+				} else if (Array.isArray(args.labels)) {
+					labels = args.labels.filter((label): label is string => typeof label === "string");
+				} else if (typeof args.label === "string") {
+					labels = [args.label];
+				}
+				if (thread) {
+					for (const label of labels) {
+						if (name === "label_thread") {
+							if (!thread.labels.some((item) => item.toLowerCase() === label.toLowerCase())) {
+								thread.labels.push(label);
+							}
+						} else {
+							thread.labels = thread.labels.filter((item) => item.toLowerCase() !== label.toLowerCase());
+						}
+					}
+				}
+				return text({ ok: true });
 			}
 			case "send_message": {
 				if (typeof args.draftId === "string") {

@@ -35,6 +35,7 @@ process inside a tool call; production runs in a Durable Object.
 | The Owner's own address is the only recipient Pisen may mail unattended | `isOwnerOnly()` in `src/core/mcp/exposure.ts` |
 | `send_message`, `reply`, `forward`, `delete_event`, `update_event`, `respond_to_event` are offered but gated by Approval; spam/trash/sensitive-label tools are never offered | the exposure table, same file |
 | Creating a calendar event is allowed, but inviting attendees needs an Approval | the same hook, via `needsApproval()` |
+| Label changes touching `INBOX` or `config.unanswered.excludeLabels` need an Approval | the same hook and `pending()`, via `mutatesGoalLabels()` |
 | Halting and Approval decisions | the same hook, read from documents on every call; `halt()` also aborts running and parked tasks |
 | The daily tool-call budget and drafts-per-day cap | atomic reservations in `src/core/budget.ts` and `src/core/mcp/bridge.ts` (a hook cannot write a document) |
 | Unknown MCP tools are not registered | `isRegistrableTool()` in `src/core/mcp/exposure.ts` |
@@ -75,8 +76,9 @@ dashboard shell, where the token is entered) and `/api/health` are public.
   threads; anything ambiguous (money, contracts, legal, first contact, long
   threads) is listed with the reason it was *not* drafted.
 - **Briefing** — on demand, for a meeting starting soon.
-- **Dreaming** — 23:30 local. Reads the drafts the Owner edited, and stores the
-  difference as a lesson in Memory.
+- **Dreaming** — 23:30 local. Reads the Draft snapshots in `GoalDoc`, compares
+  them with the current draft or the Owner's actually sent reply, stores the
+  difference in Memory, and marks the snapshot reviewed.
 - **Follow-ups** — `schedule_followup` parks a tool call until an exact time, so
   Pisen can wake itself without a cron entry — [ADR-0007](./docs/adr/0007-one-continuous-conversation.md) explains why all of this shares one conversation.
 

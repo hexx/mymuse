@@ -244,7 +244,7 @@ export class PisenRuntime {
 				| { kind: "model"; assistant: string; callId: string }
 				| { kind: "nested"; call: { name: string; arguments: JsonObject } };
 			if (input.kind === "nested") {
-				if (!needsApproval(input.call)) continue;
+				if (!needsApproval(input.call, this.#config)) continue;
 				pending.push({
 					taskId: String(task.record.id),
 					tool: input.call.name,
@@ -262,10 +262,13 @@ export class PisenRuntime {
 			if (
 				call &&
 				call.type === "toolCall" &&
-				needsApproval({
-					name: call.name,
-					arguments: call.arguments as unknown as Record<string, unknown>,
-				})
+				needsApproval(
+					{
+						name: call.name,
+						arguments: call.arguments as unknown as Record<string, unknown>,
+					},
+					this.#config,
+				)
 			) {
 				pending.push({
 					taskId: String(task.record.id),

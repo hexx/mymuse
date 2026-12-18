@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/core/config.ts";
-import { exposureFor, invitesOthers, isOwnerOnly, isRegistrableTool, requiresApproval, needsApproval } from "../src/core/mcp/exposure.ts";
+import { exposureFor, invitesOthers, isOwnerOnly, isRegistrableTool, requiresApproval, needsApproval, mutatesGoalLabels } from "../src/core/mcp/exposure.ts";
 import type { McpToolInfo } from "../src/core/mcp/contract.ts";
 
 const config = resolveConfig({ owner: { name: "Hexx", email: "owner@example.com" } });
@@ -81,6 +81,43 @@ describe("tool exposure", () => {
 			}),
 		).toBe(true);
 		expect(needsApproval({ name: "calendar__create_event", arguments: {} })).toBe(false);
+	});
+
+	it("gates label changes that could game the Goal KPI", () => {
+		const custom = resolveConfig({
+			owner: { name: "Hexx", email: "owner@example.com" },
+			unanswered: { excludeLabels: ["VIP_SKIP"] },
+		});
+		expect(
+			mutatesGoalLabels(
+				{ name: "gmail__unlabel_thread", arguments: { threadId: "t-1", labelIds: ["INBOX"] } },
+				config,
+			),
+		).toBe(true);
+		expect(
+			needsApproval(
+				{ name: "gmail__label_thread", arguments: { threadId: "t-1", labelIds: ["CATEGORY_PROMOTIONS"] } },
+				config,
+			),
+		).toBe(true);
+		expect(
+			mutatesGoalLabels(
+				{ name: "gmail__label_thread", arguments: { threadId: "t-1", label: "vip_skip" } },
+				custom,
+			),
+		).toBe(true);
+		expect(
+			needsApproval(
+				{ name: "gmail__unlabel_thread", arguments: { threadId: "t-1", label: "STARRED" } },
+				config,
+			),
+		).toBe(false);
+		expect(
+			mutatesGoalLabels(
+				{ name: "gmail__search_threads", arguments: { query: "INBOX" } },
+				config,
+			),
+		).toBe(false);
 	});
 
 	it("fails closed for an unclassified MCP tool", () => {
