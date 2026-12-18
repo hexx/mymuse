@@ -15,6 +15,7 @@ import { emitTrace, traceReportEvent } from "../../core/trace.ts";
 import { handleRequest } from "../../routes.ts";
 import { GoogleOAuthProvider } from "./google-provider.ts";
 import { settledSources } from "./mcp.ts";
+import { FollowupWake } from "./followups.ts";
 import { DurableTrace } from "./trace.ts";
 
 export interface Env {
@@ -42,8 +43,10 @@ export class Pisen extends DurableObject<Env> {
 	readonly #ai: ReturnType<typeof createAI>;
 	readonly #mcp: MCPClientManager;
 	readonly #harness: PiHarness;
+	readonly #followupWake: FollowupWake;
 	readonly #callbackUrl: string;
 	readonly #trace: DurableTrace;
+	#followupSync: Promise<void> = Promise.resolve();
 	readonly lifecycle: Lifecycle;
 
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -75,13 +78,19 @@ export class Pisen extends DurableObject<Env> {
 				}),
 		});
 
+		this.#followupWake = new FollowupWake(async () => this.#runtime());
+
 		this.#harness = new PiHarness({
 			harness: async ({ storage, context, instrument }) => {
 				const models = createModels();
 				models.setProvider(this.#ai.provider);
-				const sources = await settledSources(this.#mcp, await this.#connectGoogle());
+				const sources = await settledSources(this.#mcp, await this.#connectGoogle()).catch((error) => {
+					console.error("[pisen] Google MCP source not ready; the next wake will retry", error);
+					throw error;
+				});
 				const registry = await createPisenRegistry(this.#config, sources, [], {
 					onTrace: (event) => this.#trace.emit(event),
+					onFollowupsChanged: () => this.#syncFollowupWake(),
 				});
 				return Harness.open(
 					storage,
@@ -102,7 +111,48 @@ export class Pisen extends DurableObject<Env> {
 			},
 		});
 
-		this.lifecycle = Lifecycle.install(this).use(this.#mcp).use(this.#harness);
+		this.lifecycle = Lifecycle.install(this)
+			.use(this.#mcp)
+			.use(this.#harness)
+			.use(this.#followupWake);
+	}
+
+	/** Arm the follow-up wake from durable state when the object starts. */
+	async onStart(): Promise<void> {
+		try {
+			await this.#syncFollowupWake();
+		} catch (error) {
+			// A failed startup leaves any queued follow-up job due, so Lifecycle's
+			// fallback wake retries it instead of losing the reminder forever.
+			console.error("[pisen] failed to arm follow-up wake on start", error);
+		}
+	}
+
+	/**
+	 * Serialize re-reads of the reservation document before arming the job, so
+	 * two concurrent schedule/cancel calls cannot install an older wake time
+	 * after a newer one.
+	 */
+	#syncFollowupWake(): Promise<void> {
+		const run = this.#followupSync.catch(() => undefined).then(async () => {
+			const runtime = await this.#runtime();
+			await this.#followupWake.arm(await runtime.nextFollowupAt());
+		});
+		this.#followupSync = run;
+		return run;
+	}
+
+	async #runtime(): Promise<PisenRuntime> {
+		return PisenRuntime.attach(
+			await this.#harness.pi(),
+			this.#config,
+			BACKGROUND_CONTEXT,
+			{
+				onTrace: (event) => this.#trace.emit(event),
+				modelProvider: this.#modelProvider,
+				onFollowupsChanged: () => this.#syncFollowupWake(),
+			},
+		);
 	}
 
 	/**
@@ -152,13 +202,7 @@ export class Pisen extends DurableObject<Env> {
 			);
 		}
 
-		const runtime = PisenRuntime.attach(
-			await this.#harness.pi(),
-			this.#config,
-			BACKGROUND_CONTEXT,
-			{ onTrace: (event) => this.#trace.emit(event), modelProvider: this.#modelProvider },
-		);
-		return handleRequest(request, runtime, { token });
+		return handleRequest(request, await this.#runtime(), { token });
 	}
 }
 

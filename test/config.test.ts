@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, resolveConfig, todayIn } from "../src/core/config.ts";
+import { motionsAt } from "../src/core/motions.ts";
 
 describe("config", () => {
 	it("merges a partial file over the defaults without dropping siblings", () => {
@@ -35,4 +38,35 @@ describe("config", () => {
 		expect(todayIn("UTC", at)).toBe("2026-12-12");
 	});
 
+});
+
+describe("wrangler cron triggers", () => {
+	it("match DEFAULT_CONFIG.schedule one-to-one for digest, sweep, and dreaming", () => {
+		const raw = readFileSync(resolve(process.cwd(), "wrangler.jsonc"), "utf8");
+		const withoutComments = raw
+			.split("\n")
+			.filter((line) => !line.trim().startsWith("//"))
+			.join("\n");
+		const parsed = JSON.parse(withoutComments) as { triggers?: { crons?: string[] } };
+		const crons = parsed.triggers?.crons ?? [];
+		expect(new Set(crons).size).toBe(3);
+
+		const expected: Record<string, "digest" | "sweep" | "dreaming"> = {
+			"0 22 * * *": "digest",
+			"0 8 * * *": "sweep",
+			"30 14 * * *": "dreaming",
+		};
+		expect([...crons].sort()).toEqual(Object.keys(expected).sort());
+
+		const triggered: string[] = [];
+		for (const [cron, motion] of Object.entries(expected)) {
+			expect(crons).toContain(cron);
+			const [minute, hour] = cron.split(/\s+/).map(Number);
+			const at = Date.UTC(2026, 0, 15, hour, minute);
+			const motions = motionsAt(DEFAULT_CONFIG, at);
+			expect(motions).toEqual([motion]);
+			triggered.push(...motions);
+		}
+		expect(triggered.sort()).toEqual(["digest", "dreaming", "sweep"]);
+	});
 });

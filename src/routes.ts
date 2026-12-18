@@ -1,3 +1,4 @@
+import type { JsonObject } from "@earendil-works/pi-durable";
 import type { PisenRuntime } from "./core/runtime.ts";
 import type { Motion } from "./core/motions.ts";
 import { projectTranscript } from "./core/view.ts";
@@ -9,6 +10,12 @@ export type RouteOptions = {
 };
 
 const MOTIONS = new Set<Motion>(["digest", "sweep", "briefing", "dreaming"]);
+
+const EVENT_SOURCE_MAX = 100;
+const EVENT_TYPE_MAX = 100;
+const EVENT_SUMMARY_MAX = 2_000;
+const EVENT_DATA_MAX_BYTES = 4_096;
+const REQUEST_BODY_MAX_BYTES = 64 * 1024;
 
 function json(value: unknown, status = 200): Response {
 	return new Response(JSON.stringify(value), {
@@ -42,7 +49,9 @@ export async function authorized(header: string | undefined, options: RouteOptio
 
 async function readJson(request: Request): Promise<{ ok: true; body: unknown } | { ok: false }> {
 	try {
-		return { ok: true, body: await request.json() };
+		const text = await request.text();
+		if (encoder.encode(text).length > REQUEST_BODY_MAX_BYTES) return { ok: false };
+		return { ok: true, body: JSON.parse(text) as unknown };
 	} catch {
 		return { ok: false };
 	}
@@ -129,6 +138,54 @@ export async function handleRequest(
 			return json({ error: "unknown motion" }, 400);
 		}
 		const submission = await runtime.run(motion as Motion);
+		return json({ id: String(submission.id), accepted: true }, 202);
+	}
+
+	if (url.pathname === "/api/event" && request.method === "POST") {
+		const parsed = await readJson(request);
+		if (!parsed.ok) return json({ error: "invalid JSON" }, 400);
+		const body = asRecord(parsed.body);
+		const source = typeof body?.source === "string" ? body.source.trim() : "";
+		const type = typeof body?.type === "string" ? body.type.trim() : "";
+		const summary = typeof body?.summary === "string" ? body.summary.trim() : "";
+		if (!source || !type || !summary) {
+			return json({ error: "source, type, and summary are required" }, 400);
+		}
+		if (
+			source.length > EVENT_SOURCE_MAX ||
+			type.length > EVENT_TYPE_MAX ||
+			summary.length > EVENT_SUMMARY_MAX
+		) {
+			return json({ error: "event field too large" }, 400);
+		}
+		const rawData = body?.data;
+		if (rawData !== undefined) {
+			if (rawData === null || typeof rawData !== "object" || Array.isArray(rawData)) {
+				return json({ error: "data must be a JSON object" }, 400);
+			}
+		}
+		const data = rawData as Record<string, unknown> | undefined;
+		if (data !== undefined) {
+			let encoded: number;
+			try {
+				encoded = encoder.encode(JSON.stringify(data)).length;
+			} catch {
+				return json({ error: "data must be JSON-serializable" }, 400);
+			}
+			if (encoded > EVENT_DATA_MAX_BYTES) {
+				return json({ error: "data too large" }, 400);
+			}
+		}
+		if (body?.steer !== undefined && typeof body.steer !== "boolean") {
+			return json({ error: "steer must be a boolean" }, 400);
+		}
+		const submission = await runtime.triggerEvent({
+			source,
+			type,
+			summary,
+			...(data !== undefined ? { data: data as unknown as JsonObject } : {}),
+			...(body?.steer === true ? { steer: true } : {}),
+		});
 		return json({ id: String(submission.id), accepted: true }, 202);
 	}
 

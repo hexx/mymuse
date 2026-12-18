@@ -128,6 +128,27 @@ export const GoalDoc = defineDoc<GoalState>({
 	checkpointWhen: () => false,
 });
 
+/** One non-blocking self-schedule: a note Pisen asked to receive again at an epoch time. */
+export type Followup = {
+	id: string;
+	at: number;
+	note: string;
+	createdAt: number;
+};
+
+export type FollowupsState = { items: Followup[] };
+
+/** Pending self-schedules, kept as a document so the host can arm one wake for the earliest one. */
+export const FollowupsDoc = defineDoc<FollowupsState>({
+	kind: "app.followups",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "initial",
+	initial: () => ({ items: [] }),
+	checkpointWhen: () => false,
+});
+
 /** The Owner's answer to a parked tool call. */
 export const ApprovalDecision = defineSignal({
 	name: "app.approval",
@@ -144,4 +165,5 @@ export type InputKind =
 	| "app.human.steer"
 	| "app.human.say"
 	| "app.human.approval"
-	| "app.followup";
+	| "app.followup"
+	| "app.event";

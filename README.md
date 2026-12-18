@@ -63,7 +63,7 @@ in `.dev.vars` and run `npm run worker:dev` (`wrangler dev`, port 8787).
 The dashboard at `/` and the JSON API under `/api/` are the control plane:
 
 - `GET /api/status`, `/api/transcript`, `/api/pending`
-- `POST /api/say`, `/api/motion`, `/api/approve`, `/api/compact`, `/api/handoff`, `/api/halt`, `/api/resume`
+- `POST /api/say`, `/api/motion`, `/api/event`, `/api/approve`, `/api/compact`, `/api/handoff`, `/api/halt`, `/api/resume`
 
 Every API route requires `Authorization: Bearer $PISEN_TOKEN`. `/` (the
 dashboard shell, where the token is entered) and `/api/health` are public.
@@ -79,8 +79,16 @@ dashboard shell, where the token is entered) and `/api/health` are public.
 - **Dreaming** — 23:30 local. Reads the Draft snapshots in `GoalDoc`, compares
   them with the current draft or the Owner's actually sent reply, stores the
   difference in Memory, and marks the snapshot reviewed.
-- **Follow-ups** — `schedule_followup` parks a tool call until an exact time, so
-  Pisen can wake itself without a cron entry — [ADR-0007](./docs/adr/0007-one-continuous-conversation.md) explains why all of this shares one conversation.
+- **Follow-ups** — `schedule_followup` stores a non-blocking reservation in
+  `FollowupsDoc`; `list_followups` / `cancel_followup` and a prompt section make
+  duplicates visible. The Worker's Lifecycle job queue arms one durable wake for
+  the earliest reservation and fires due items as `app.followup` inputs, without
+  replacing the alarm shared with `PiHarness` ([ADR-0015](./docs/adr/0015-nonblocking-followups-and-event-intake.md)).
+- **External events** — `POST /api/event` accepts a validated, bounded event
+  (`source`, `type`, `summary`, optional `data` / `steer`) behind the same
+  control-plane guards and hands it to the model as an untrusted `app.event`
+  labeled as a notification, not instructions. Gmail Pub/Sub Watch or Calendar
+  push delivery needs a separate relay to this endpoint.
 
 ## Memory
 
@@ -117,7 +125,7 @@ or an AI Gateway catalog id), not the OpenAI id from `pisen.config.json`.
 ## Verification
 
 ```bash
-npm test          # 61 tests, including a real process crash
+npm test          # 71 tests, including a real process crash
 npm run typecheck
 npm run worker:check   # wrangler deploy --dry-run
 ```
@@ -164,4 +172,4 @@ from a JSON file.
   three lenses, and what building this actually required.
 - [`GLOSSARY.md`](./GLOSSARY.md) — the words this project uses, and the ones it
   refuses to use.
-- [`docs/adr/`](./docs/adr) — fourteen decisions worth not re-litigating.
+- [`docs/adr/`](./docs/adr) — fifteen decisions worth not re-litigating.

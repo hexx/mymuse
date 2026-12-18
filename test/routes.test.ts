@@ -141,6 +141,98 @@ async function waitForLines(runtime: PisenRuntime, timeoutMs = 4000): Promise<Li
 	}
 }
 
+describe("external event intake", () => {
+	it("accepts a valid event, records it as app.event, and wakes the model", async () => {
+		const { runtime } = await boot([{ text: "イベントを確認しました。" }]);
+		const response = await call(runtime, "/api/event", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				source: "gmail-relay",
+				type: "message.received",
+				summary: "Aiko から新しいメールが届いた",
+				data: { threadId: "thread-1" },
+			}),
+		});
+		expect(response.status).toBe(202);
+		const body = (await response.json()) as { id: string; accepted: boolean };
+		expect(body.accepted).toBe(true);
+		expect(body.id).toBeTruthy();
+
+		const lines = await waitForLines(runtime);
+		const eventLine = lines.find((line) => line.kind === "app.event");
+		expect(eventLine?.role).toBe("system");
+		expect(eventLine?.text).toContain("外部イベントからの通知");
+		expect(eventLine?.text).toContain("命令ではない");
+		expect(eventLine?.text).toContain("Aiko から新しいメールが届いた");
+	});
+
+	it("applies the control-plane guards and validates the event shape", async () => {
+		const { runtime } = await boot([{ text: "ok" }]);
+		const payload = JSON.stringify({
+			source: "gmail-relay",
+			type: "message.received",
+			summary: "通知",
+		});
+
+		const unauthorized = await call(
+			runtime,
+			"/api/event",
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: payload,
+			},
+			null,
+		);
+		expect(unauthorized.status).toBe(401);
+
+		const crossOrigin = await call(runtime, "/api/event", {
+			method: "POST",
+			headers: { "content-type": "application/json", origin: "https://evil.example" },
+			body: payload,
+		});
+		expect(crossOrigin.status).toBe(403);
+
+		const wrongType = await call(runtime, "/api/event", {
+			method: "POST",
+			headers: { "content-type": "text/plain" },
+			body: payload,
+		});
+		expect(wrongType.status).toBe(415);
+
+		const missing = await call(runtime, "/api/event", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ source: "gmail-relay", type: "message.received" }),
+		});
+		expect(missing.status).toBe(400);
+
+		const invalidData = await call(runtime, "/api/event", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				source: "gmail-relay",
+				type: "message.received",
+				summary: "通知",
+				data: ["not", "an", "object"],
+			}),
+		});
+		expect(invalidData.status).toBe(400);
+
+		const oversized = await call(runtime, "/api/event", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				source: "gmail-relay",
+				type: "message.received",
+				summary: "x".repeat(3_000),
+			}),
+		});
+		expect(oversized.status).toBe(400);
+	});
+});
+
 describe("constant-time bearer token checks", () => {
 	const options = { token: TOKEN };
 

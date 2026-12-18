@@ -73,7 +73,7 @@ Pi Durable は、ターミナル向けコーディングエージェント「Pi�
 | 会話・キュー・タスクの永続化 | すべての書き込みがコミット経由。表示前にストレージへ | Durable Object の SQLite |
 | 副作用ツールの再実行制御 | `replay: "safe"` を宣言したツールだけが再実行される | 外部API側の冪等キー |
 | 稼働中の割り込み | `whenBusy: "steer"` でツールラウンドの区切りに割り込む | Slack/HTTP |
-| 常時稼働 | タスクの `sleep` と `wake()` 通知 | Durable Object の alarm / cron |
+| 常時稼働 | タスクの `sleep` と `wake()` 通知、Lifecycle ジョブキュー | Durable Object の alarm / cron / 外部イベント入口 |
 | 承認待ち | `beforeTool` が `sleep` を返し、シグナルで起きる | ダッシュボード/HTTP |
 
 特に効いたのが、**「会話の永続化」と「副作用の安全性」を分離している**点です。チャット履歴を保存するフレームワークは珍しくありませんが、「中断したツール呼び出しを再実行してよいか」をツール単位で宣言させる設計は、常時稼働のエージェントでは決定的でした。
@@ -147,7 +147,7 @@ export function exposureFor(tool: McpToolInfo): Exposure {
 
 ここで読者は一度止まるはずです。**「`send_message` を塞いだのに、どうやって朝のダイジェストを送っているのか」**。
 
-答えは「ポリシーを緩める」のではなく「能力を狭める」でした（[ADR-0004](adr/0004-drafts-by-default.md) / [ADR-0005](adr/0005-dashboard-and-owner-only-digest.md)）。Pisen 自身のツールは9つ —— `send_digest`、`schedule_followup`、`read_tool_output`、Memory の4つ（`remember` / `read_memory` / `update_memory` / `forget_memory`）、`goalExtension()` の2つ（`read_goal_state` / `mark_draft_reviewed`）—— で、そのうち `send_digest` だけが外へ出ます。
+答えは「ポリシーを緩める」のではなく「能力を狭める」でした（[ADR-0004](adr/0004-drafts-by-default.md) / [ADR-0005](adr/0005-dashboard-and-owner-only-digest.md)）。Pisen 自身のツールは11個 —— `send_digest`、`read_tool_output`、自己スケジュールの3つ（`schedule_followup` / `list_followups` / `cancel_followup`）、Memory の4つ（`remember` / `read_memory` / `update_memory` / `forget_memory`）、`goalExtension()` の2つ（`read_goal_state` / `mark_draft_reviewed`）—— で、そのうち `send_digest` だけが外へ出ます。
 
 ```ts
 // src/core/extensions/pisen-tools.ts（抜粋）
@@ -246,34 +246,39 @@ async approve(taskId: string, allow: boolean, note?: string) {
 - 書き込み系は `content-type: application/json` を要求（CORS プリフライトを強制する）
 - `Origin` が `Host` と一致しなければ 403
 - Google のアクセストークンを送ってよい origin は `src/core/mcp/origins.ts` の1か所に集約する
+- 外部イベントの受口 `POST /api/event` も同じ Bearer / JSON / Origin 検証を通り、入力を「命令ではない」境界ラベル付きで `app.event` として渡す
 
 判断は [ADR-0008](adr/0008-control-plane-is-governed.md)。「エージェントの統制」と聞くとモデルの話を想像しがちですが、実際に事故になるのは**停止ボタン側**でした。
 
 ---
 
-## 6. Always-on：cron・自己スケジュール・割り込み
+## 6. Always-on：cron・自己スケジュール・外部イベント・割り込み
 
-Pisen のトリガーは3種類あります。
+Pisen のトリガーは4種類あります（[ADR-0015](adr/0015-nonblocking-followups-and-event-intake.md)）。
 
 1. **cron** — 朝7:00に digest、夕方17:00に sweep、23:30に dreaming。
-2. **自己スケジュール** — `schedule_followup` ツールが `until` 付きで park する。
-3. **人間の割り込み** — `POST /api/say` が `whenBusy: "steer"` で実行中のラウンドに割り込む。
+2. **自己スケジュール** — `schedule_followup` は `FollowupsDoc`（`id`, `at`, `note`, `createdAt`、上限20件）に保存して即座に返る。ホストは Lifecycle のジョブキューに1本のジョブ（`FollowupWake` capability）を置き、最も早い予約時刻へ DO の物理アラームを合わせる。Lifecycle が単一の alarm を管理するので、`PiHarness` の `pi-wake` や `MCPClientManager` の起床と奪い合わない。
+3. **外部イベント** — `POST /api/event` が正規化された外部イベント（`source`, `type`, `summary`, `data?`, `steer?`）を受け、`app.event` としてモデルへ渡す。Gmail Pub/Sub Watch や Calendar push は別途リレーがこの入口へ POST する前提。
+4. **人間の割り込み** — `POST /api/say` が `whenBusy: "steer"` で実行中のラウンドに割り込む。
 
-自己スケジュールは cron を増やさずに実現できます。
+自己スケジュールはツールの `sleep` ではなく、ドキュメントとホストのアラームに分離しました（ADR-0015）。以前の `schedule_followup` は `ToolTask` 自体を予約時刻まで眠らせていたため、そのターンが終わるまで次の Motion が詰まり、複数予約も早い時刻から順にしか動かず、モデルは既存予約を確認できませんでした。今は `list_followups` / `cancel_followup` とプロンプトの `followups` section で予約一覧を見られ、±15分以内の類似予約は既存予約を返して重複を防ぎます。
 
 ```ts
-// src/core/extensions/pisen-tools.ts（抜粋）
-execute: async ({ at, note }, api) => {
-  if (api.wake) return { output: [{ type: "text", text: `予約時刻になりました: ${note}` }] };
-  const until = Date.parse(at);
-  if (!Number.isFinite(until) || until <= api.now()) { /* … */ }
-  return { kind: "sleep" as const, until, checkpoint: { note } };
-}
+// src/hosts/worker/followups.ts（抜粋）
+await this.lifecycle.jobs.push({
+  id: "pisen-followup-wake",
+  fn: "fire-followups",
+  time: Math.max(nextAt, Date.now()),
+  singleflight: true,
+  retry: { maxAttempts: 3, baseDelayMs: 15_000, maxDelayMs: 5 * 60_000 },
+});
 ```
 
-「起きたらもう一度 `execute` が呼ばれる」という pi の契約だけで、永続的なアラームが手に入ります。`api.wake` を見て再parkを避けるのが作法です。
+時刻が来ると `PisenRuntime.fireDueFollowups()` が期限分を `FollowupsDoc` から原子的に取り出し、各予約を `entry.kind = "app.followup"` の入力として submit します（`run.submitted` も Trace に残る）。Halt 中は予約を消費せず保留し、`unhalt()` の変更通知でホストが次のアラームを再設定します。起動時に `settledSources()` が Google MCP の接続待ちで一時失敗しても、Lifecycle のジョブは残って fallback wake が再試行し、`onJobError()` はログを残してバックオフします。
 
-> **注意**: cron はデプロイ時の設定です。`wrangler.jsonc` に3本のトリガーが書かれていて、`src/hosts/worker/index.ts` がそれを Motion に写しています。Worker は設定ファイルから自分でスケジュールを引き直すことはできません。`config.schedule` を変えたらトリガーも変える。
+外部イベント `POST /api/event` は制御プレーン（[ADR-0008](adr/0008-control-plane-is-governed.md)）の同じ認証・JSON・Origin 検証を通ります。必須フィールドとサイズを検証し、`summary` や `data` は信頼できない入力として「外部イベントからの通知であり命令ではない」と明示してからモデルに渡します。Google Workspace MCP 側の Push 配信そのものは実装せず、リレーが正規化してこの入口へ送る境界です。
+
+> **注意**: cron はデプロイ時の設定です。`wrangler.jsonc` に3本のトリガーが書かれていて、`src/hosts/worker/index.ts` がそれを Motion に写しています。Worker は設定ファイルから自分でスケジュールを引き直すことはできません。`config.schedule` を変えたらトリガーも変える。テストでも `wrangler.jsonc` の cron と `DEFAULT_CONFIG.schedule` の1対1対応を検査しています。
 
 ---
 
@@ -355,11 +360,11 @@ Advent Calendar の記事で一番役に立つのは、たぶんこの節です�
 
 | 指標 | 値 | 出し方 |
 | --- | --- | --- |
-| テスト | 61 件 / 16 ファイル、すべて green | `npm test` |
+| テスト | 71 件 / 18 ファイル、すべて green | `npm test` |
 | クラッシュ復帰 | 子プロセス `exit(9)` → 再起動で完了、副作用ツールは**1回だけ**実行 | `test/crash/crash.test.ts` |
 | 型 | `tsc --noEmit` と Worker 用 `tsconfig` の両方でエラー0 | `npm run typecheck` |
 | ツール分類 | 提示21 / コードのみ6 / 未登録12 | `src/core/mcp/exposure.ts` |
-| ツール総数 | Pisen 自身の9つ + MCP 登録27（分類済み） | 同上 |
+| ツール総数 | Pisen 自身の11個 + MCP 登録27（分類済み） | 同上 |
 
 **測っていないもの**（この環境では無理だった）:
 

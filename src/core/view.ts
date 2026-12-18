@@ -43,7 +43,7 @@ export function projectTranscript(entries: readonly EntryRecord[]): TranscriptLi
 				lines.push({
 					id: String(entry.id),
 					kind,
-					role: kind.startsWith("app.motion") || kind === "app.followup" ? "system" : "owner",
+					role: kind.startsWith("app.motion") || kind === "app.followup" || kind === "app.event" ? "system" : "owner",
 					text: textOf(message.content),
 					...(message.timestamp ? { at: message.timestamp } : {}),
 				});
